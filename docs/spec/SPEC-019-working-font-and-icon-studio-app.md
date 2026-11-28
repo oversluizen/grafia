@@ -6,37 +6,90 @@ version: 0.16.0
 status: approved
 ---
 
-# SPEC-019 (`grafia v0.16.0`) — Van Showcase-Demo naar Werkende Font & Icon Studio Applicatie (`StudioProject`, `Font & Icon Grid View`, `Multi-Tab Canvas`, Live Wheel Value Readout & Real `.grafia.json` / `.svg` I/O)
+# SPEC-019 (`grafia v0.16.0`) — Van Showcase-Demo naar 100% Robuuste, Werkende Font & Icon Studio Applicatie (Proeftuin & Tegenhanger voor Patrix 2)
 
-## 1. Architectuurdoel & Pragmatische Microstappen-Roadmap
+## 1. Architectuurdoel & Strategische Rol richting Patrix 2
 
-`SPEC-019` transformeert de 5-Workspace Daylight Glyphs-4 + Frosted White Liquid Glass studio van een vaste demonstrator naar een **echte, zelfstandig bruikbare Font & Icon Studio Applicatie** in 6 pragmatische fasen (`M1.1` t/m `M6.4`):
+`SPEC-019` transformeert de 5-Workspace Daylight Glyphs-4 + Frosted White Liquid Glass studio van een vaste demonstrator naar een **100% robuuste, zelfstandig bruikbare Font & Icon Studio Applicatie**. Deze applicatie dient als direct, werkend referentie- en validatieplatform naast **Patrix 2**: alles wat we in de 193 modules van `grafia` en `egui-macview` hebben gebouwd, wordt hier in echte ontwerpsessies (op desktop, Het Baken `1980×1080`, Samsung Galaxy Tab S9 Ultra `1480×924` en S25 Ultra) beproefd.
 
 ```mermaid
 flowchart LR
-    F1["Fase 1 (M1.1-M1.4)<br/>StudioProject Document,<br/>Start-Tekenset (A-Z/0-9/Iconen),<br/>Overzichtsraster & Multi-Tab Balk"]
-    F2["Fase 2 (M2.1-M2.4)<br/>Echte 5-Workspace Acties,<br/>Master-Kiezer (Light/Reg/Bold)<br/>& Live Wiel Waarde-Readout"]
-    F3["Fase 3 (M3.1-M3.4)<br/>Multi-Master Synchronisatie,<br/>Hinting-Creatie, Scan-Trace<br/>& Kerning-Tabel"]
-    F4["Fase 4 (M4.1-M4.4)<br/>Volledig Kleurlaag-Beheer,<br/>Color/Gradiënt-Kiezer<br/>& Vitrea Glas-Bakker"]
-    F5["Fase 5 (M5.1-M5.4)<br/>Echte Bestands-I/O:<br/>.grafia.json, W3C .svg<br/>& OpenType Font Export"]
-    F6["Fase 6 (M6.1-M6.4)<br/>S9 Ultra / S25 Ultra PWA,<br/>LocalStorage Auto-Save<br/>& S-Pen 6-DoF Integratie"]
-    F1 --> F2 --> F3 --> F4 --> F5 --> F6
+    F1["Fase 1 (M1.1-M1.4) — GEREED<br/>StudioProject Document,<br/>Start-Tekenset (A-Z/0-9/Iconen),<br/>Overzichtsraster & Multi-Tab Balk"]
+    F2["Fase 2 (M2.1-M2.4) — GEREED<br/>5-Workspace Icon-First UI,<br/>Horizontaal Context-Scrollwheel<br/>& Live Waarde-Tooltip"]
+    FR["Fase 2B (R1.1-R1.5) — VOLGENDE<br/>100% Robuustheid & Zero-Crash<br/>Randgevallen-Borging<br/>(Multi-Slot Sync, Empty-Glyph, Arbtest)"]
+    F3["Fase 3 (M3.1-M3.4)<br/>Echte Letter Studio:<br/>Multi-Master Switcher, Hinting,<br/>Eigen Scan-Trace & Kerning-Tabel"]
+    F4["Fase 4 (M4.1-M4.4)<br/>Echte Icon Studio:<br/>Volledig Kleurlaag-Beheer,<br/>Color/Gradiënt-Kiezer & Glas-Bakker"]
+    F5["Fase 5 (M5.1-M5.4)<br/>Bestands-I/O & Persistentie:<br/>.grafia.json, W3C .svg Download/Open<br/>& LocalStorage Auto-Save"]
+    F6["Fase 6 (M6.1-M6.4)<br/>S9 Ultra / S25 Ultra PWA<br/>& S-Pen 6-DoF Hardware-Koppeling"]
+    F1 --> F2 --> FR --> F3 --> F4 --> F5 --> F6
 ```
 
 ---
 
-## 2. Normatieve Invariants voor Fase 1 & Fase 2 (`M1.1` – `M2.4`)
+## 2. Volledige Roadmap in Verantwoorde Ministappen
 
-1. **`M1.1` & `M1.2` — `StudioProject` Document-Engine & Volledige Start-Collectie:**
-   - Het actieve project beheert een rijke, bewerkbare glyph- en iconen-bibliotheek (`glyph_library`: standaard geladen met hoofdletters `A`–`Z`, cijfers `0`–`9`, leestekens én de 5 bewerkbare vector-iconen `wifi.signal`, `mic.slash`, `play.circle`, `orbit.sensor`, `rosette.glass`), plus de mogelijkheid om op elk moment een **nieuwe letter (`+ Glyph`)** of **nieuw 800×800 icoon (`+ Icoon`)** aan te maken, te dupliceren of te wissen.
-   - Elke wijziging aan de actieve glyph of het actieve icoon op het canvas (`state.glyph`, `state.contours`, `state.color_sublayers`, `state.contour_strokes`, `state.anchors`) wordt automatisch teruggeschreven naar `glyph_library` (`sync_active_glyph_to_library`), zodat wisselen tussen letters, tabbladen of iconen **nooit** bewerkingen verliest!
-2. **`M1.3` — Het `Font & Icoon Overzichtsraster` (`show_font_grid_view`):**
-   - Via de **`▦` (`Font & Icoon Overzicht`)** knop linksboven in de topbar (naast `[ Aa | ❖ ]`) wisselt de gebruiker tussen het **Overzichtsraster (`Font View`)** en het **Vector-Canvas (`Edit View`)** — exact zoals in Glyphs 4!
-   - In het Overzichtsraster ziet de gebruiker alle letters (`A–Z`, `0–9`) en iconen als klikbare Frosted Liquid Glass tegels met live contour-/kleur-informatie, filterknoppen (`Alles`, `Letters A–Z`, `Cijfers 0–9`, `Iconen ❖`) en actieknoppen (`+ Nieuwe Letter`, `+ Nieuw Icoon`, `Dupliceer`, `Exporteer SVG`, `Bewaar Project`).
-   - Klikken op een tegel opent die glyph of dat icoon direct in een **Canvas-Tabblad** en schakelt naar het Vector-Canvas.
-3. **`M1.4` — Multi-Tab Canvas Balk (`open_tabs` & `active_tab_index`):**
-   - Direct onder de topbar (of geïntegreerd als een slanke Frosted Glass tab-strip) staan de geopende tabbladen (standaard bijv. `["/A", "/O", "AOVA", "❖ wifi.signal"]`), plus een `[ + ]` knop om de huidige glyph of het overzicht in een nieuw tabblad te openen en `[ × ]` om een tabblad te sluiten.
-   - Klikken op een tabblad laadt direct die glyph, dat woord of dat icoon uit `glyph_library` op het canvas met behoud van alle wijzigingen.
-4. **`M2.1` – `M2.4` — Live Waarde-Readout op het Horizontale Scrollwheel & Echte Export/Opslag:**
-   - Boven of naast het gecentreerde context-icoon op het horizontale `MacEdgeThumbwheel` verschijnt een compacte, heldere **waarde-badge** (bijv. `Kern -35`, `R 28`, `t 65%`, `125%`) en een Nederlandse S-Pen hover-tooltip die exact toont welke parameter en waarde het wiel op dat moment bedient.
-   - In zowel Letter Studio als Icon Studio kan de gebruiker het actieve symbool/project direct exporteren naar W3C `.svg` / `.grafia.json` (`last_exported_payload` + bestandsexport op desktop / klembord & download op web).
+### Fase 1 — StudioProject Document, Tekenset & Multi-Tab Basis (`M1.1` – `M1.4`) — **GEREED (`5118c06`)**
+- **`M1.1` — `StudioProject` Bibliotheek-Engine:** Bewerkbare `glyph_library` met automatische terugkoppeling (`sync_active_glyph_to_library`) na elke frame-mutatie.
+- **`M1.2` — Start-Catalogus (`44+` items):** Hoofdletters `A`–`Z`, cijfers `0`–`9`, diakritische tekens en de 5 vector-iconen (`wifi.signal`, `mic.slash`, `play.circle`, `orbit.sensor`, `rosette.glass`).
+- **`M1.3` — `Font & Icoon Overzichtsraster` (`[ ▦ Overzicht ]`):** Frosted Liquid Glass tegel-overzicht met filters (`Alles`, `Letters A–Z`, `Cijfers 0–9`, `Iconen ❖`) en `+ Nieuwe Letter` / `+ Nieuw 800×800 Icoon`.
+- **`M1.4` — `Multi-Tab Canvas Balk`:** Geopende werksessies (`[/A]`, `[/O]`, `["AOVA"]`, `[❖ wifi.signal]`, `[❖ mic.slash]`, `[+]`, `[×]`) direct onder de topbar.
+
+---
+
+### Fase 2 — 5-Workspace Daylight UI & Horizontaal Context-Scrollwheel (`M2.1` – `M2.4`) — **GEREED (`5118c06`)**
+- **`M2.1` — 5 Taakgerichte Workspaces (`StudioSubWorkspace`):** `1. Contour`, `2. Bochten`, `3. Masters` in Letter Studio en `4. Vector & Glas`, `5. Kinetisch` in Icon Studio.
+- **`M2.2` — 100% Icon-First Rechter Palet (`4×` per rij):** Vierkante Frosted Glass icoon-tegels met Nederlandse S-Pen/muis-hover uitlegballonnetjes + sneltoetsen.
+- **`M2.3` — Horizontaal Cilinder-Scrollwheel met Gecentreerd Actief Context-Icoon:** Symmetrisch boven het 6-sector `MacContextThumbDial` geplaatst, met in het midden het Frosted Liquid Glass medaillon van het actieve symbool/gereedschap.
+- **`M2.4` — Live Waarde-Tooltip & W3C `.svg` Buffer-Export:** Directe terugkoppeling van de actieve wiel-parameter en 1-klik W3C `.svg` export.
+
+---
+
+### Fase 2B — 100% Robuustheid & Zero-Crash Randgevallen-Borging (`R1.1` – `R1.5`) — `[x] VOLTOOID & GEVERIFIEERD (NASA/Apple/Linux/Oracle Norm)`
+*Doel: Zorgen dat de app bij geen enkele combinatie van tab-wissels, lege glyphs, tekst-edits of workspace-switches ooit state verliest, per-frame heap-allocaties veroorzaakt of onverwacht reageert.*
+
+- **`R1.0` — `O(1)` Zero-Allocation Idle-Frame Generation Guard (`last_synced_generation`):**
+  - `sync_active_glyph_to_library` vergelijkt in `O(1)` tijd `self.last_synced_generation == state.content_generation()` en voert **nul** heap-clones uit op rustende 60/120 Hz frames.
+- **`R1.1` — Multi-Slot Woord-Tabblad (`"AOVA"`) $\leftrightarrow$ Losse Letter-Tabblad (`"/A"`, `"/O"`) Synchronisatie:**
+  - Wanneer de gebruiker in een woord-tabblad (`"AOVA"`, `text_stream.slots.len() > 1`) knopen, handles of sidebearings van de actieve slot muteert, schrijft `sync_active_glyph_to_library` alle slots en als laatste de gezaghebbende actieve `state.glyph` terug naar `glyph_library` (zodat herhaalde letters zoals `"A"` op slot `0` en `3` nooit door een verouderde neven-slot worden overschreven).
+  - Wanneer daarna naar een los letter-tabblad (`/A` of `/O`) of terug naar `"AOVA"` wordt gewisseld, worden de slots van `"AOVA"` vers herbouwd vanuit `glyph_library` zodat beide tabbladen 100% dezelfde geometrie tonen.
+- **`R1.2` — Lege Glyph (`0` Contouren na `Delete` / `Backspace`) & Automatische Tool-Herstel Veerkracht:**
+  - Bij het wisselen van een woord-tabblad (`CanvasTool::Text`) naar een enkel letter- of icoon-tabblad schakelt `load_library_glyph_and_bundle` automatisch terug naar `CanvasTool::Select` en zet `show_text_measurement_line = false`.
+  - Wanneer een gebruiker op een tabblad alle knopen of contouren verwijdert (`state.contours.is_empty()`), blijft de glyph geldig in `glyph_library` bewaard en blijven alle invarianten (`state.validate_invariants().is_ok()`) 100% groen.
+- **`R1.3` — Volledige Sublaag- & Streek-Persistentie voor Eigen Iconen (`IconStudioLayerBundle`):**
+  - Naast `Glyph` (contouren & breedte/hoogte) bewaart het project per icoon-key ook zijn `color_sublayers`, `contour_strokes`, `symbol_layer_tags`, `smart_corners` en `variable_width_strokes` in `icon_layer_bundles: BTreeMap<String, IconStudioLayerBundle>`, zodat een nieuw aangemaakt of aangepast meerkleurig icoon (`icon.custom1`) bij tabblad-wissel zijn kleurlagen, hiërarchie-tags en streekdiktes 100% behoudt.
+- **`R1.4` — Schone Transities tussen `Aa Letter Studio`, `❖ Icon Studio` en `[ ▦ Overzicht ]`:**
+  - Bij elke overgang tussen tabbladen worden `icon_studio.kinetic.playing = false`, `radial_symmetry.fold_count = 1` en `state.history = CommandHistory::new()` gegarandeerd teruggezet zodat `↶ Undo` op een nieuw geopend tabblad nooit de geometrie van een vorig tabblad overschrijft.
+- **`R1.5` — Adversarial `arbtest` Monkey-Stress-Test (`verify_r1_zero_crash_and_arbtest_stress`):**
+  - Geautomatiseerde deterministische + property-based `arbtest`-fuzzsuite in `examples/demo_host_shell/studio_robustness.rs` die 2-weg `"AOVA"`-synchronisatie, `0`-contour `Delete`-herstel, `IconStudioLayerBundle`-persistentie, `O(1)` idle-frame generation guard en willekeurige tab-/workspace-/rotatie-/boolean-/undo-/redo-reeksen verifieert op `state.validate_invariants().is_ok()`.
+
+---
+
+### Fase 3 — Volwaardige Letter Studio: Multi-Master, Hinting, Eigen Scan-Trace & Kerning-Tabel (`M3.1` – `M3.4`)
+- **`M3.1` — Echte Multi-MasterLaag-Kiezer (`[ Light | Regular | Bold ]`):** Schakel per letter tussen de 3 master-gewichten, kopieer contouren van Regular naar Light/Bold en toon een live `wght`-interpolatieschuif in de onderste Specimen-balk.
+- **`M3.2` — Interactieve Hinting-Creatie (`Workspace 3: Masters`):** Voeg vanuit geselecteerde knopen zelf een nieuwe `PostScriptHint` of `TrueTypeVisualInstruction` toe (of verwijder hem) en kies de PPEM-pixelgrootte (`12 / 16 / 24 / 32 px`).
+- **`M3.3` — Eigen Scan-Onderlegger & Parameter-Gestuurde Auto-Trace:** Laad of genereer een grijswaarden-scan op het canvas met instelbare drempelwaarde (`Threshold`) en fouttolerantie voor `trace_active_background_image`.
+- **`M3.4` — Compacte Kerning- & Metriek-Tabel Popover:** Overzicht van alle actieve kerning-paren (`A–V`, `A–O`, etc.) met directe `±5 UPM` steppers en toevoegen van een nieuw kerning-paar voor het actieve caret-paar op het canvas.
+
+---
+
+### Fase 4 — Volwaardige Icon Studio: Laagbeheer, Color/Gradiënt-Kiezer & Liquid Glass Bakker (`M4.1` – `M4.4`)
+- **`M4.1` — Sublaag-Beheer (`+ Laag`, `Dupliceer`, `Verwijder`):** Voeg in `Workspace 4` zelf nieuwe `CanvasColorSublayer`-lagen toe vanuit de huidige contour-selectie of verwijder een sublaag.
+- **`M4.2` — Frosted Color-Swatch & `COLRv1` Gradiënt-Kiezer:** Kies voor de geselecteerde kleurlaag uit een gekalibreerd kleurenpalet + RGB-sliders of schakel de laag om tussen `Solid`, `LinearGradient` en `RadialGradient`.
+- **`M4.3` — Instelbare `Vitrea` Liquid Glass Parameters:** Stel brekingsindex (`IOR`), randafschuining (`Bevel`) en Fresnel-glans in voordat je met `Bake COLRv1` het glas naar vectorlagen bakt.
+- **`M4.4` — Multi-Size Pixel-Crispness Strip (`16px / 24px / 32px`):** Vergelijk in `Workspace 4 & 5` live de pixel-scherpte van je icoon op 3 standaard UI-groottes naast elkaar.
+
+---
+
+### Fase 5 — Echte Bestands-I/O & Browser/Desktop Persistentie (`M5.1` – `M5.4`)
+- **`M5.1` — `.grafia.json` Project Snapshot Export & Import:** Serialiseer het volledige `StudioProject` (alle letters, iconen, kleurlagen en kerning-paren) naar JSON en herstel het verliesvrij.
+- **`M5.2` — Echte W3C `.svg` Download & Import-Dialog:** Plak of open een willekeurige W3C/SF-Symbol SVG in een Frosted Import-Popover (of download de actieve SVG direct in de browser / naar schijf).
+- **`M5.3` — Automatische `localStorage` / Schijf Auto-Save:** Bewaar het project automatisch bij wijzigingen zodat herladen van de browser op de S9 Ultra of S25 Ultra direct verdergaat waar je gebleven was (inclusief een `[ Herstel Standaard Project ]` knop).
+- **`M5.4` — Monochroom & `COLRv1` Font/Icon-Bundle Export:** Exporteer de volledige set als een gebundeld SVG-sprite/pakket of compileerbare font-data.
+
+---
+
+### Fase 6 — S9 Ultra / S25 Ultra PWA & S-Pen 6-DoF Afronding (`M6.1` – `M6.4`)
+- **`M6.1` — Web App Manifest (`manifest.json`) & Fullscreen Tablet-Integratie:** Installeerbaar op het startscherm van de Tab S9 Ultra en S25 Ultra zonder browser-adresbalk.
+- **`M6.2` — S-Pen 6-DoF Druk & Tilt Live-Koppeling:** Directe doorvoer van W3C `PointerEvent` `pressure` en `tiltX/Y` naar het Kalligrafie-Penseel en Variabele Lijndikte.
+- **`M6.3` — S-Pen Palm-Rejection & Hover-Uitlegballonnetjes:** Automatische touch-negering tijdens actieve stylus-hover/contact.
+- **`M6.4` — Patrix 2 Ervarings-Harvest & E2E Benchmark:** Vastleggen van alle bewezen UI/UX- en architectuurpatronen uit de werkende `grafia` studio voor directe overname in **Patrix 2**.

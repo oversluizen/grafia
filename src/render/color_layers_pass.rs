@@ -12,11 +12,12 @@ pub fn paint_color_layers_pass(painter: &Painter, state: &GrafiaCanvasState, rec
     if state.color_sublayers.is_empty() || !state.color_sublayers.iter().any(|s| s.visible) {
         return;
     }
-    let w = (rect.width().round() as u32).max(1);
-    let h = (rect.height().round() as u32).max(1);
+    let w = (rect.max.x.round() as u32).max(1);
+    let h = (rect.max.y.round() as u32).max(1);
     let tex = get_or_upload_color_sublayers_texture(painter.ctx(), state, w, h);
+    let full_rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(w as f32, h as f32));
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    painter.image(tex.id(), rect, uv, Color32::WHITE);
+    painter.image(tex.id(), full_rect, uv, Color32::WHITE);
 }
 
 /// Paints interactive gradient handles in `egui` Pass 4 when a color sublayer is selected.

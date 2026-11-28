@@ -92,6 +92,24 @@ pub struct TouchInteractionState {
     pub rejected_palm_contacts: BTreeMap<u64, egui::Pos2>,
 }
 
+impl TouchInteractionState {
+    pub fn reset_press_transients(&mut self) {
+        self.primary_press_active = false;
+        self.native_pointer_drag_active = false;
+        self.native_pointer_raw_pos = None;
+        if self.contacts.is_empty() {
+            self.rejected_palm_contacts.clear();
+        }
+    }
+
+    pub fn clear_oneshot_latched_modifiers(&mut self) {
+        if self.contacts.is_empty() {
+            (self.touch_shift_latched, self.touch_alt_latched) = (false, false);
+            (self.touch_cmd_latched, self.touch_space_pan_latched) = (false, false);
+        }
+    }
+}
+
 /// Binarization mode for bitmap & shadowed-camera auto-tracing (`SPEC-009 §2.5.1`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum AutoTraceThresholdMode {

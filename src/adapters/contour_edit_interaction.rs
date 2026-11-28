@@ -347,31 +347,21 @@ pub(crate) fn finish_transform_tool_release(
     flags: TransformReleaseFlags,
     coords: TransformReleaseCoords,
 ) {
-    let TransformReleaseFlags {
-        is_rotate,
-        active,
-        is_ctrl,
-    } = flags;
-    let TransformReleaseCoords {
-        start_scr,
-        current_scr,
-        start_font,
-    } = coords;
-    if active {
+    if flags.active {
         if let Some(before) = state.drag_transients.active_drag_before_snapshot.take() {
-            let label = if is_rotate {
+            let lbl = if flags.is_rotate {
                 "Rotate Tool"
             } else {
                 "Scale Tool"
             };
-            state.record_mutation(label, before);
+            state.record_mutation(lbl, before);
         }
-    } else if current_scr.distance_to(start_scr) <= TRANSFORM_CLICK_THRESHOLD_DP {
+    } else if coords.current_scr.distance_to(coords.start_scr) <= TRANSFORM_CLICK_THRESHOLD_DP {
         let step = state.effective_grid_step();
-        state.transform_origin = if !is_ctrl && step > 0.0 {
-            start_font.round_to_grid_step(step)
+        state.transform_origin = if !flags.is_ctrl && step > 0.0 {
+            coords.start_font.round_to_grid_step(step)
         } else {
-            start_font
+            coords.start_font
         };
         state.transform_origin_custom = true;
     }
@@ -396,17 +386,16 @@ pub(crate) fn finish_zoom_drag_release(
         let center_font = state.viewport.to_font(center_scr);
         state.viewport.zoom = new_zoom;
         let after_scr = state.viewport.to_screen(center_font);
-        let view_center = ScreenPoint::new(canvas_rect.center().x, canvas_rect.center().y);
-        state.viewport.pan_offset.x.0 += view_center.x.0 - after_scr.x.0;
-        state.viewport.pan_offset.y.0 += view_center.y.0 - after_scr.y.0;
+        let c = canvas_rect.center();
+        state.viewport.pan_offset.x.0 += c.x - after_scr.x.0;
+        state.viewport.pan_offset.y.0 += c.y - after_scr.y.0;
     } else {
         let anchor_font = state.viewport.to_font(start_scr);
-        let next_z = if is_alt {
+        state.viewport.zoom = if is_alt {
             prev_zoom_step(state.viewport.zoom)
         } else {
             next_zoom_step(state.viewport.zoom)
         };
-        state.viewport.zoom = next_z;
         let after_scr = state.viewport.to_screen(anchor_font);
         state.viewport.pan_offset.x.0 += start_scr.x.0 - after_scr.x.0;
         state.viewport.pan_offset.y.0 += start_scr.y.0 - after_scr.y.0;

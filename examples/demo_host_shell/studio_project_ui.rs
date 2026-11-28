@@ -1,14 +1,11 @@
-//! `SPEC-019` Fase 1 & 2 (`M1.1`..`M2.4`): Working Font & Icon Studio Document Engine,
-//! `Font & Icoon Overzichtsraster` (*Studio Font View*), Multi-Tab Canvas Bar, and W3C `.svg` I/O.
+//! `SPEC-019` Fase 1 & 2 (`M1.1`..`M2.4`): `StudioProject` Catalog,
+//! Multi-Tab Canvas Bar, `[ ▦ Overzicht ]` Font & Icon Grid View, and W3C SVG Export.
 
-use super::sonoma_top_bar::{
-    liquid_glass_capsule_frame, section_header_text, StudioSubWorkspace, StudioWorkspaceMode,
-};
-use super::{DemoPreset, MockFontHost};
+use super::sonoma_top_bar::{liquid_glass_capsule_frame, section_header_text, StudioWorkspaceMode};
+use super::MockFontHost;
 use egui::{Button, Grid, RichText, ScrollArea, Ui, Vec2};
 use egui_macview::{MacSegmentedControl, MacSymbol, MacTheme};
-use grafia::adapters::{CanvasTool, GrafiaCanvasState};
-use grafia::core::Glyph;
+use grafia::adapters::GrafiaCanvasState;
 use grafia::tokens::GrafiaTheme;
 
 const GRID_CARD_W_DP: f32 = 132.0;
@@ -90,19 +87,13 @@ impl MockFontHost {
         }
     }
 
-    pub fn sync_active_glyph_to_library(&mut self, state: &GrafiaCanvasState) {
-        if !state.glyph.name.is_empty() && state.text_stream.slots.len() <= 1 {
-            self.glyph_library
-                .insert(state.glyph.name.clone(), state.glyph.clone());
-        }
-    }
-
     pub fn open_or_activate_tab(
         &mut self,
         tab: StudioCanvasTab,
         state: &mut GrafiaCanvasState,
         theme: &mut GrafiaTheme,
     ) {
+        self.last_synced_generation = 0;
         self.sync_active_glyph_to_library(state);
         let idx = self
             .open_tabs
@@ -118,62 +109,8 @@ impl MockFontHost {
     }
 
     #[rustfmt::skip]
-    pub fn load_tab_onto_canvas(&mut self, idx: usize, state: &mut GrafiaCanvasState, theme: &mut GrafiaTheme) {
-        let Some(tab) = self.open_tabs.get(idx).cloned() else {
-            return;
-        };
-        if tab.is_word_stream {
-            (self.studio_mode, self.active_workspace, self.text_buffer) = (StudioWorkspaceMode::LetterStudio, StudioSubWorkspace::LetterContourAndSpacing, tab.glyph_key);
-            let slots = self.build_slots_for_text(&self.text_buffer);
-            state.activate_tool(CanvasTool::Text);
-            state.set_text_stream_slots_with_caret(slots, 0, 1);
-            (state.show_text_measurement_line, self.initial_canvas_fitted) = (true, false);
-            self.fit_canvas_viewport(state);
-            return;
-        }
-        if tab.is_icon {
-            self.studio_mode = StudioWorkspaceMode::IconStudio;
-            if self.active_workspace.studio_mode() != StudioWorkspaceMode::IconStudio {
-                self.active_workspace = StudioSubWorkspace::IconVectorAndGlass;
-            }
-            let preset = match tab.glyph_key.as_str() {
-                "mic.slash" => Some(DemoPreset::KineticMicrophoneKnockoutHalo),
-                "play.circle" => Some(DemoPreset::IconKeylineArtboardAndOpticalPlay),
-                "orbit.sensor" => Some(DemoPreset::KineticOrbitMotionPathAndSensor),
-                "rosette.glass" => Some(DemoPreset::IconRadialSymmetryAndOblique),
-                "wifi.signal" => Some(DemoPreset::KineticWifiBounceAndColorModes),
-                _ => None,
-            };
-            if let Some(p) = preset {
-                self.apply_preset(p, state, theme);
-            } else if let Some(g) = self.glyph_library.get(&tab.glyph_key).cloned() {
-                self.load_library_glyph_direct(g, true, state);
-            }
-        } else if let Some(g) = self.glyph_library.get(&tab.glyph_key).cloned() {
-            self.studio_mode = StudioWorkspaceMode::LetterStudio;
-            if self.active_workspace.studio_mode() != StudioWorkspaceMode::LetterStudio {
-                self.active_workspace = StudioSubWorkspace::LetterContourAndSpacing;
-            }
-            self.load_library_glyph_direct(g, false, state);
-        }
-        self.initial_canvas_fitted = false;
-    }
-
-    fn load_library_glyph_direct(&self, g: Glyph, is_icon: bool, state: &mut GrafiaCanvasState) {
-        state.text_stream = grafia::core::CanvasTextStream::new();
-        state.select_color_sublayer(None);
-        state.color_sublayers.clear();
-        state.contour_strokes.clear();
-        state.show_metrics = !is_icon;
-        state.set_icon_keyline_grid_enabled(is_icon);
-        let metrics = state.metrics.clone();
-        state.load_glyph(g, metrics);
-        state.show_selection_info_hud = true;
-        self.fit_canvas_viewport(state);
-    }
-
-    #[rustfmt::skip]
     pub fn create_new_glyph_or_icon(&mut self, is_icon: bool, state: &mut GrafiaCanvasState, theme: &mut GrafiaTheme) -> String {
+        self.last_synced_generation = 0;
         self.sync_active_glyph_to_library(state);
         let mut n = 1usize;
         let key = loop {
@@ -214,6 +151,7 @@ impl MockFontHost {
             liquid_glass_capsule_frame(&tm).show(ui, |ui| {
                 let mut g_state = [self.show_font_grid_view];
                 if MacSegmentedControl::new(&["\u{f804} Overzicht"], 0).id_salt("studio_font_grid_toggle").theme(&tm).show_multi(ui, &mut g_state).is_some() {
+                    self.last_synced_generation = 0;
                     self.sync_active_glyph_to_library(state);
                     self.show_font_grid_view = g_state[0];
                 }
@@ -228,11 +166,13 @@ impl MockFontHost {
                     }
                 }
                 if let Some(i) = clicked_tab {
+                    self.last_synced_generation = 0;
                     self.sync_active_glyph_to_library(state);
                     (self.active_tab_index, self.show_font_grid_view) = (i, false);
                     self.load_tab_onto_canvas(i, state, theme);
                 }
                 if let Some(i) = closed_tab {
+                    self.last_synced_generation = 0;
                     self.sync_active_glyph_to_library(state);
                     self.open_tabs.remove(i);
                     self.active_tab_index = self.active_tab_index.min(self.open_tabs.len().saturating_sub(1));

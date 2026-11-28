@@ -17,12 +17,14 @@ pub mod presets;
 pub mod sonoma_top_bar;
 pub mod spline_and_trace_presets;
 pub mod studio_project_ui;
+pub mod studio_robustness;
 pub mod toolbar_specs;
 
 pub use guided_showcase::{coach_card, tool_dutch_guide, ShowcaseChapter};
 pub use presets::{DemoPreset, StudioThemePreset};
 pub use sonoma_top_bar::{StudioSubWorkspace, StudioWorkspaceMode};
 pub use studio_project_ui::{FontGridFilter, StudioCanvasTab};
+pub use studio_robustness::IconStudioLayerBundle;
 
 use grafia::adapters::GrafiaCanvasState;
 use grafia::core::{
@@ -73,6 +75,8 @@ pub struct MockFontHost {
     pub open_tabs: Vec<StudioCanvasTab>,
     pub active_tab_index: usize,
     pub last_exported_svg: String,
+    pub last_synced_generation: u64,
+    pub icon_layer_bundles: BTreeMap<String, IconStudioLayerBundle>,
 }
 
 impl Default for MockFontHost {
@@ -139,6 +143,8 @@ impl MockFontHost {
             ],
             active_tab_index: 0,
             last_exported_svg: String::new(),
+            last_synced_generation: 0,
+            icon_layer_bundles: BTreeMap::new(),
         };
         host.populate_extended_studio_catalog();
         host.push_log(
@@ -157,14 +163,10 @@ impl MockFontHost {
         }
     }
 
+    #[rustfmt::skip]
     fn build_default_glyph_library() -> BTreeMap<String, Glyph> {
         let mut glyph_library = BTreeMap::new();
-        for (name, arch) in [
-            ("A", GlyphArchetype::A),
-            ("O", GlyphArchetype::O),
-            ("N", GlyphArchetype::N),
-            ("S", GlyphArchetype::S),
-        ] {
+        for (name, arch) in [("A", GlyphArchetype::A), ("O", GlyphArchetype::O), ("N", GlyphArchetype::N), ("S", GlyphArchetype::S)] {
             let mut st = GrafiaCanvasState::init_glyph_a();
             st.load_glyph_archetype(arch);
             st.glyph.name = name.to_owned();
@@ -173,21 +175,9 @@ impl MockFontHost {
         let v_c = Self::make_quad_contour([(80.0, 700.0), (320.0, 0.0), (560.0, 700.0)]);
         glyph_library.insert("V".to_owned(), Self::make_box_glyph("V", 640.0, vec![v_c]));
         for (name, cs) in [
-            (
-                "acutecomb",
-                vec![Self::make_rect_contour(1, 20, -25.0, 30.0, 45.0, 140.0)],
-            ),
-            (
-                "dieresiscomb",
-                vec![
-                    Self::make_rect_contour(1, 30, -55.0, 40.0, -15.0, 90.0),
-                    Self::make_rect_contour(2, 40, 15.0, 40.0, 55.0, 90.0),
-                ],
-            ),
-            (
-                "cedillacomb",
-                vec![Self::make_rect_contour(1, 50, -20.0, -140.0, 25.0, 0.0)],
-            ),
+            ("acutecomb", vec![Self::make_rect_contour(1, 20, -25.0, 30.0, 45.0, 140.0)]),
+            ("dieresiscomb", vec![Self::make_rect_contour(1, 30, -55.0, 40.0, -15.0, 90.0), Self::make_rect_contour(2, 40, 15.0, 40.0, 55.0, 90.0)]),
+            ("cedillacomb", vec![Self::make_rect_contour(1, 50, -20.0, -140.0, 25.0, 0.0)]),
         ] {
             glyph_library.insert(name.to_owned(), Self::make_box_glyph(name, 0.0, cs));
         }

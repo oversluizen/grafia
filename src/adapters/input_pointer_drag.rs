@@ -221,18 +221,10 @@ impl<'a> InputDispatcher<'a> {
         seg_hit: SegmentBellyDragTarget,
         initial_pts: SegmentBellyInitialPoints,
     ) {
-        let SegmentBellyDragTarget {
-            contour_idx,
-            segment,
-            t,
-        } = seg_hit;
-        let SegmentBellyInitialPoints {
-            start_pt,
-            initial_h1,
-            initial_h2,
-        } = initial_pts;
-        let raw_dx = font_pt.x.0 - start_pt.x.0;
-        let raw_dy = font_pt.y.0 - start_pt.y.0;
+        let (raw_dx, raw_dy) = (
+            font_pt.x.0 - initial_pts.start_pt.x.0,
+            font_pt.y.0 - initial_pts.start_pt.y.0,
+        );
         let dist_font = raw_dx.hypot(raw_dy);
         if self
             .state
@@ -245,8 +237,7 @@ impl<'a> InputDispatcher<'a> {
         }
         for (id, pt, nt) in self.state.drag_transients.drag_start_node_types.clone() {
             if let Some(node) = self.state.find_node_mut(id) {
-                node.point = pt;
-                node.node_type = nt;
+                (node.point, node.node_type) = (pt, nt);
             }
         }
         let (dx, dy) = if mods.shift {
@@ -254,14 +245,14 @@ impl<'a> InputDispatcher<'a> {
         } else {
             (raw_dx, raw_dy)
         };
-        let closed = self.state.is_contour_closed(contour_idx);
-        if let Some(contour) = self.state.contours.get_mut(contour_idx) {
+        let closed = self.state.is_contour_closed(seg_hit.contour_idx);
+        if let Some(contour) = self.state.contours.get_mut(seg_hit.contour_idx) {
             apply_cubic_segment_belly_drag_with_alt(
                 contour,
                 closed,
-                segment,
-                t,
-                (initial_h1, initial_h2),
+                seg_hit.segment,
+                seg_hit.t,
+                (initial_pts.initial_h1, initial_pts.initial_h2),
                 (dx, dy),
                 mods.option,
             );
@@ -277,13 +268,10 @@ impl<'a> InputDispatcher<'a> {
         is_ctrl: bool,
     ) -> bool {
         let res = self.handle_pointer_release_inner(font_pt, is_shift, is_alt, is_ctrl);
-        let ts = &mut self.state.drag_transients.touch_state;
-        if ts.contacts.is_empty() {
-            ts.touch_shift_latched = false;
-            ts.touch_alt_latched = false;
-            ts.touch_cmd_latched = false;
-            ts.touch_space_pan_latched = false;
-        }
+        self.state
+            .drag_transients
+            .touch_state
+            .clear_oneshot_latched_modifiers();
         res
     }
 
@@ -294,22 +282,10 @@ impl<'a> InputDispatcher<'a> {
         is_alt: bool,
         is_ctrl: bool,
     ) -> bool {
-        self.state.drag_transients.touch_state.primary_press_active = false;
         self.state
             .drag_transients
             .touch_state
-            .native_pointer_drag_active = false;
-        self.state
-            .drag_transients
-            .touch_state
-            .native_pointer_raw_pos = None;
-        if self.state.drag_transients.touch_state.contacts.is_empty() {
-            self.state
-                .drag_transients
-                .touch_state
-                .rejected_palm_contacts
-                .clear();
-        }
+            .reset_press_transients();
         if self.state.try_finish_gradient_handle_release()
             || self.state.try_finish_variable_width_pin_release()
             || self.state.try_finish_smart_corner_pin_release()
@@ -334,23 +310,24 @@ impl<'a> InputDispatcher<'a> {
         if self.state.is_drawing_or_measurement_tool()
             && matches!(self.state.select_state, SelectToolState::Idle)
         {
+            let last = self.state.drag_transients.last_modifiers;
             let mods = Modifiers {
                 shift: is_shift,
                 option: is_alt,
-                command: self.state.drag_transients.last_modifiers.command,
+                command: last.command,
                 control: is_ctrl,
-                space: self.state.drag_transients.last_modifiers.space,
+                space: last.space,
             };
             return self.state.on_drawing_tool_pointer_release(font_pt, mods);
         }
-        if let Some(handled) =
+        if let Some(h) =
             crate::adapters::smart_handle_interaction::handle_smart_handle_pointer_release(
                 self.state,
             )
         {
-            return handled;
+            return h;
         }
-        if let Some(handled) =
+        if let Some(h) =
             crate::adapters::contour_edit_interaction::handle_bbox_and_transform_pointer_release(
                 self.state,
                 is_shift,
@@ -359,7 +336,7 @@ impl<'a> InputDispatcher<'a> {
                 self.canvas_rect,
             )
         {
-            return handled;
+            return h;
         }
         self.finish_select_or_pen_pointer_release(is_alt)
     }
@@ -404,12 +381,12 @@ impl<'a> InputDispatcher<'a> {
             self.state.select_state = SelectToolState::Idle;
             self.state.active_snappers.clear();
             self.state.curve_harmony.active_tangent_snap = None;
-            let before_opt = self
+            if let Some(before) = self
                 .state
                 .drag_transients
                 .active_drag_before_snapshot
-                .take();
-            if let Some(before) = before_opt {
+                .take()
+            {
                 self.state.record_mutation("Drag Edit", before);
             }
             self.state.assert_invariants();

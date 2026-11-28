@@ -1081,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "egui-macview"
-version = "0.8.1"
+version = "0.9.2"
 dependencies = [
  "egui",
  "plist",

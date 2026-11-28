@@ -284,11 +284,12 @@ pub fn collect_active_liquid_glass_contours(state: &GrafiaCanvasState) -> Vec<Gl
 
 /// Paints `CanvasViewMode::LiquidGlass` into `egui::Painter` via the generation-keyed texture cache (`SPEC-016 §5.1`).
 pub fn paint_liquid_glass_pass_egui(painter: &Painter, state: &GrafiaCanvasState, rect: Rect) {
-    let w = (rect.width().round() as u32).max(1);
-    let h = (rect.height().round() as u32).max(1);
+    let w = (rect.max.x.round() as u32).max(1);
+    let h = (rect.max.y.round() as u32).max(1);
     let tex = get_or_upload_liquid_glass_texture(painter.ctx(), state, w, h);
+    let full_rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(w as f32, h as f32));
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    painter.image(tex.id(), rect, uv, Color32::WHITE);
+    painter.image(tex.id(), full_rect, uv, Color32::WHITE);
 }
 
 /// Renders `CanvasViewMode::LiquidGlass` into a `tiny_skia::Pixmap` (`SPEC-016 §5.1`).

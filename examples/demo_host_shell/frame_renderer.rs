@@ -31,6 +31,8 @@ pub fn verify_and_save_baken_1980_and_s9_ultra_renders(ctx: &Context) {
     use super::{DemoPreset as P, StudioSubWorkspace as W, StudioThemePreset};
     use std::path::PathBuf;
 
+    super::studio_robustness::verify_r1_zero_crash_and_arbtest_stress();
+
     let mut mob = GrafiaVectorCanvasDemo::new();
     let mob_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(390.0, 844.0));
     let mut mob_out = ctx.run_ui(RawInput { screen_rect: Some(mob_rect), ..Default::default() }, |ui| mob.render_ui(ui));
