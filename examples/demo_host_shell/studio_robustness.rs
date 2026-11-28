@@ -3,7 +3,7 @@
 //! Persistence & Adversarial `arbtest` Monkey Stress Test.
 
 use super::sonoma_top_bar::{StudioSubWorkspace, StudioWorkspaceMode};
-use super::{DemoPreset, MockFontHost, StudioCanvasTab};
+use super::{DemoPreset, MockFontHost};
 use grafia::adapters::{CanvasTool, GrafiaCanvasState};
 use grafia::core::{
     CanvasColorSublayer, ContourId, ContourStrokeStyle, Glyph, SmartCornerSpec, SymbolLayerTag,
@@ -154,6 +154,7 @@ impl MockFontHost {
 #[rustfmt::skip]
 pub fn verify_r1_zero_crash_and_arbtest_stress() {
     use super::super::GrafiaVectorCanvasDemo;
+    use super::StudioCanvasTab;
     use grafia::core::{ColorLayerPaint, LineCapStyle, LineJoinStyle, StrokePosition};
 
     let mut app = GrafiaVectorCanvasDemo::new();
