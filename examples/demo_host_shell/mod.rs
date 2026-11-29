@@ -61,7 +61,7 @@ pub struct MockFontHost {
     pub studio_theme: StudioThemePreset,
     pub tour_index: usize,
     pub show_coach_banner: bool,
-    pub crispness_badge_cache: Option<(u64, bool, egui::TextureHandle)>,
+    pub crispness_badge_cache: Option<(u64, bool, [egui::TextureHandle; 3])>,
     pub show_mobile_thumb_hud: bool,
     pub thumb_dock_right: bool,
     pub is_fullscreen: bool,

@@ -184,79 +184,105 @@ impl MockFontHost {
         self.push_log("Case 23: PostScript Horizontale Stam-Hint (68 UPM) & Top Ghost-Hint (700)");
     }
 
+    #[rustfmt::skip]
     fn populate_demo_truetype_instructions(state: &mut GrafiaCanvasState) {
-        let all_ids: Vec<NodeId> = state
-            .contours
-            .iter()
-            .flat_map(|c| c.iter().map(|n| n.id))
-            .collect();
+        let all_ids: Vec<NodeId> = state.contours.iter().flat_map(|c| c.iter().map(|n| n.id)).collect();
         if let Some(&n0) = all_ids.first() {
             let n1 = all_ids.get(1).copied().unwrap_or(n0);
             state.set_truetype_instructions(vec![
-                TrueTypeVisualInstruction {
-                    id: 1,
-                    kind: TrueTypeInstructionKind::Anchor,
-                    source_node: None,
-                    target_node: n0,
-                    ppem: DEMO_TT_PPEM,
-                    round_mode: TrueTypeRoundingGrid::ToGrid,
-                    stem_index: None,
-                    zone_index: Some(0),
-                    delta_pixels: 0.0,
-                    x_axis: false,
-                    selected: false,
-                },
-                TrueTypeVisualInstruction {
-                    id: 2,
-                    kind: TrueTypeInstructionKind::Stem,
-                    source_node: Some(n0),
-                    target_node: n1,
-                    ppem: DEMO_TT_PPEM,
-                    round_mode: TrueTypeRoundingGrid::ToGrid,
-                    stem_index: Some(0),
-                    zone_index: None,
-                    delta_pixels: 0.0,
-                    x_axis: false,
-                    selected: true,
-                },
+                TrueTypeVisualInstruction { id: 1, kind: TrueTypeInstructionKind::Anchor, source_node: None, target_node: n0, ppem: DEMO_TT_PPEM, round_mode: TrueTypeRoundingGrid::ToGrid, stem_index: None, zone_index: Some(0), delta_pixels: 0.0, x_axis: false, selected: false },
+                TrueTypeVisualInstruction { id: 2, kind: TrueTypeInstructionKind::Stem, source_node: Some(n0), target_node: n1, ppem: DEMO_TT_PPEM, round_mode: TrueTypeRoundingGrid::ToGrid, stem_index: Some(0), zone_index: None, delta_pixels: 0.0, x_axis: false, selected: true },
             ]);
         }
         state.set_truetype_instructor_ppem(DEMO_TT_PPEM);
         state.set_pixel_preview_ppem(Some(DEMO_TT_PPEM));
     }
 
+    #[rustfmt::skip]
     fn populate_demo_hoi_layers(state: &mut GrafiaCanvasState) {
         let shift = |dx: f64, dy: f64| -> Vec<Vec<Node>> {
             let mut copy = state.contours.clone();
             for c in &mut copy {
-                for n in c {
-                    n.point.x.0 += dx;
-                    n.point.y.0 += dy;
-                }
+                for n in c { (n.point.x.0, n.point.y.0) = (n.point.x.0 + dx, n.point.y.0 + dy); }
             }
             copy
         };
         let flags: Vec<bool> = state.glyph.contours.iter().map(|c| c.closed).collect();
         state.set_companion_master_layers(vec![
-            CompanionMasterLayer {
-                id: 1,
-                name: "M0".into(),
-                color_rgba: [52, 116, 178, 190],
-                contours: shift(HOI_SHIFT_M0_DX_UPM, HOI_SHIFT_M0_DY_UPM),
-                closed_flags: flags.clone(),
-                anchors: Vec::new(),
-                editable: true,
-            },
-            CompanionMasterLayer {
-                id: 2,
-                name: "M1".into(),
-                color_rgba: [64, 152, 138, 190],
-                contours: shift(HOI_SHIFT_M1_DX_UPM, HOI_SHIFT_M1_DY_UPM),
-                closed_flags: flags,
-                anchors: Vec::new(),
-                editable: true,
-            },
+            CompanionMasterLayer { id: 1, name: "M0".into(), color_rgba: [52, 116, 178, 190], contours: shift(HOI_SHIFT_M0_DX_UPM, HOI_SHIFT_M0_DY_UPM), closed_flags: flags.clone(), anchors: Vec::new(), editable: true },
+            CompanionMasterLayer { id: 2, name: "M1".into(), color_rgba: [64, 152, 138, 190], contours: shift(HOI_SHIFT_M1_DX_UPM, HOI_SHIFT_M1_DY_UPM), closed_flags: flags, anchors: Vec::new(), editable: true },
         ]);
         state.set_show_hoi_diamonds(true);
+    }
+
+    #[rustfmt::skip]
+    pub fn set_selected_sublayer_paint_kind(&mut self, kind_idx: usize, st: &mut GrafiaCanvasState) -> bool {
+        let Some(sel) = st.selected_color_sublayer_index().filter(|&i| i < st.color_sublayers.len()) else {
+            return false;
+        };
+        let (_, primary) = paint_kind_and_primary(&st.color_sublayers[sel].paint);
+        let before = st.snapshot();
+        st.color_sublayers[sel].paint = build_paint_of_kind(kind_idx, primary);
+        st.bump_content_generation();
+        st.record_mutation("Set Sublayer Paint Kind", before);
+        self.push_log(format!("M4.2: Sublaag L{} ingesteld op {}", sel + 1, PAINT_KIND_LABELS[kind_idx.min(2)]));
+        true
+    }
+
+    #[rustfmt::skip]
+    pub fn set_selected_sublayer_swatch_rgba(&mut self, rgba: [u8; 4], st: &mut GrafiaCanvasState) -> bool {
+        if st.color_sublayers.is_empty() {
+            let _ = self.add_color_sublayer_from_active_contours(st);
+        }
+        let sel = st.selected_color_sublayer_index().unwrap_or(0);
+        if sel >= st.color_sublayers.len() { return false; }
+        let before = st.snapshot();
+        st.icon_studio.liquid_glass.tint_rgba = rgba;
+        let (kind, _) = paint_kind_and_primary(&st.color_sublayers[sel].paint);
+        st.color_sublayers[sel].paint = build_paint_of_kind(kind, rgba);
+        st.bump_content_generation();
+        st.record_mutation("Set Sublayer Color Swatch", before);
+        true
+    }
+
+    #[rustfmt::skip]
+    pub fn set_liquid_glass_params(&mut self, ior: f32, dome_upm: f64, specular: f32, st: &mut GrafiaCanvasState) {
+        let before = st.snapshot();
+        let lg = &mut st.icon_studio.liquid_glass;
+        (lg.ior_base, lg.dome_radius_upm, lg.specular_intensity) = (ior, dome_upm, specular);
+        *lg = lg.sanitized();
+        st.bump_content_generation();
+        st.record_mutation("Update Liquid Glass Params", before);
+    }
+}
+
+pub(crate) const PAINT_KIND_LABELS: [&str; 3] = ["Vlak", "Lineair", "Radiaal"];
+pub(crate) const SWATCH_PALETTE: [([u8; 4], &str); 6] = [
+    ([52, 116, 178, 240], "Kobaltblauw"),
+    ([46, 148, 126, 240], "Smaragdgroen"),
+    ([198, 78, 92, 240], "Karmozijnrood"),
+    ([218, 142, 48, 240], "Amber-Goud"),
+    ([124, 88, 196, 240], "Violet-Indigo"),
+    ([118, 128, 142, 240], "Grafiet-Zilver"),
+];
+
+#[rustfmt::skip]
+pub(crate) fn paint_kind_and_primary(paint: &ColorLayerPaint) -> (usize, [u8; 4]) {
+    match paint {
+        ColorLayerPaint::Solid { rgba } => (0, *rgba),
+        ColorLayerPaint::LinearGradient { stops, .. } => (1, stops.first().map_or(SWATCH_PALETTE[0].0, |s| s.rgba)),
+        ColorLayerPaint::RadialGradient { stops, .. } => (2, stops.first().map_or(SWATCH_PALETTE[0].0, |s| s.rgba)),
+        _ => (0, SWATCH_PALETTE[0].0),
+    }
+}
+
+#[rustfmt::skip]
+pub(crate) fn build_paint_of_kind(kind_idx: usize, primary: [u8; 4]) -> ColorLayerPaint {
+    let accent = [primary[0].saturating_add(38), primary[1].saturating_sub(24), primary[2].saturating_add(28), primary[3]];
+    let stops = vec![GradientStop::new(0.0, primary), GradientStop::new(1.0, accent)];
+    match kind_idx {
+        1 => ColorLayerPaint::LinearGradient { p0: FontPoint::new(160.0, 160.0), p1: FontPoint::new(640.0, 640.0), stops, spread: GradientSpread::Pad },
+        2 => ColorLayerPaint::RadialGradient { c0: FontPoint::new(400.0, 400.0), r0: 36.0, c1: FontPoint::new(400.0, 400.0), r1: 320.0, stops, spread: GradientSpread::Pad },
+        _ => ColorLayerPaint::Solid { rgba: primary },
     }
 }

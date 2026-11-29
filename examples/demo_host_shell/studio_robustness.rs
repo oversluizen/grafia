@@ -237,6 +237,41 @@ pub fn verify_r1_zero_crash_and_arbtest_stress() {
 
     verify_r15_idle_guard_and_arbtest_fuzz(&mut app);
     super::letter_studio_workbench_ui::verify_m3_letter_studio_workflows();
+    verify_m4_icon_studio_workflows();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[rustfmt::skip]
+fn verify_m4_icon_studio_workflows() {
+    use super::super::GrafiaVectorCanvasDemo;
+    use grafia::core::ColorLayerPaint;
+
+    let mut app = GrafiaVectorCanvasDemo::new();
+    let ic = app.host.create_new_glyph_or_icon(true, &mut app.state, &mut app.theme);
+    assert!(ic.contains('.'));
+    // M4.1: Sublayer CRUD (+L, Duplicate, Delete)
+    let idx0 = app.host.add_color_sublayer_from_active_contours(&mut app.state);
+    assert_eq!((idx0, app.state.color_sublayers.len()), (0, 1));
+    let idx1 = app.host.duplicate_selected_color_sublayer(&mut app.state);
+    assert_eq!((idx1, app.state.color_sublayers.len()), (Some(1), 2));
+    assert!(app.host.delete_selected_color_sublayer(&mut app.state));
+    assert_eq!(app.state.color_sublayers.len(), 1);
+    // M4.2: Frosted Color Swatch & Solid / Linear / Radial Gradient Picker
+    assert!(app.host.set_selected_sublayer_swatch_rgba([198, 78, 92, 240], &mut app.state));
+    assert!(app.host.set_selected_sublayer_paint_kind(1, &mut app.state));
+    assert!(matches!(app.state.color_sublayers[0].paint, ColorLayerPaint::LinearGradient { .. }));
+    assert!(app.host.set_selected_sublayer_paint_kind(2, &mut app.state));
+    assert!(matches!(app.state.color_sublayers[0].paint, ColorLayerPaint::RadialGradient { .. }));
+    // M4.3: Vitrea Liquid Glass Physics (IOR, Bevel/Dome, Fresnel) -> Bake COLRv1
+    app.host.set_liquid_glass_params(1.75, 42.0, 1.45, &mut app.state);
+    assert!((app.state.icon_studio.liquid_glass.ior_base - 1.75).abs() < 1.0e-4);
+    assert!((app.state.icon_studio.liquid_glass.dome_radius_upm - 42.0).abs() < 1.0e-4);
+    assert!(app.state.bake_liquid_glass_to_colrv1());
+    assert!(app.state.color_sublayers.len() >= 3);
+    // M4.4: 16px / 24px / 32px Multi-Size Pixel-Crispness RGBA Rasterization
+    for px in [16_u32, 24, 32] {
+        assert_eq!(app.state.render_icon_crispness_preview_rgba(px).len(), (px * px * 4) as usize);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

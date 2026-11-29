@@ -72,11 +72,11 @@ flowchart LR
 
 ---
 
-### Fase 4 — Volwaardige Icon Studio: Laagbeheer, Color/Gradiënt-Kiezer & Liquid Glass Bakker (`M4.1` – `M4.4`)
-- **`M4.1` — Sublaag-Beheer (`+ Laag`, `Dupliceer`, `Verwijder`):** Voeg in `Workspace 4` zelf nieuwe `CanvasColorSublayer`-lagen toe vanuit de huidige contour-selectie of verwijder een sublaag.
-- **`M4.2` — Frosted Color-Swatch & `COLRv1` Gradiënt-Kiezer:** Kies voor de geselecteerde kleurlaag uit een gekalibreerd kleurenpalet + RGB-sliders of schakel de laag om tussen `Solid`, `LinearGradient` en `RadialGradient`.
-- **`M4.3` — Instelbare `Vitrea` Liquid Glass Parameters:** Stel brekingsindex (`IOR`), randafschuining (`Bevel`) en Fresnel-glans in voordat je met `Bake COLRv1` het glas naar vectorlagen bakt.
-- **`M4.4` — Multi-Size Pixel-Crispness Strip (`16px / 24px / 32px`):** Vergelijk in `Workspace 4 & 5` live de pixel-scherpte van je icoon op 3 standaard UI-groottes naast elkaar.
+### Fase 4 — Volwaardige Icon Studio: Laagbeheer, Color/Gradiënt-Kiezer & Liquid Glass Bakker (`M4.1` – `M4.4`) — `[x] VOLTOOID & GEVERIFIEERD`
+- **`M4.1` — Sublaag-Beheer (`+L`, `⎘`, `−L`):** Voeg in `Workspace 4 & 5` zelf nieuwe `CanvasColorSublayer`-lagen toe vanuit de huidige contour-selectie (`add_color_sublayer_from_active_contours`), dupliceer (`duplicate_selected_color_sublayer`) of verwijder (`delete_selected_color_sublayer`) een sublaag met volledige Undo/Redo.
+- **`M4.2` — Frosted Color-Swatch & `COLRv1` Gradiënt-Kiezer:** Kies voor de geselecteerde kleurlaag uit 6 gekalibreerde editorial kleurswatches (`set_selected_sublayer_swatch_rgba`) of schakel de laag met `[ Vlak | Lineair | Radiaal ]` om tussen `Solid`, `LinearGradient` en `RadialGradient` (`set_selected_sublayer_paint_kind`).
+- **`M4.3` — Instelbare `Vitrea` Liquid Glass Parameters (`set_liquid_glass_params`):** Stel brekingsindex (`IOR 1.10..2.35`), randafschuining (`Bevel 8..140 UPM`) en Fresnel-glans (`0.10..2.00`) in voordat je met `Bake COLRv1` het glas naar vectorlagen bakt.
+- **`M4.4` — Multi-Size Pixel-Crispness Strip (`16px / 24px / 32px`):** Generation-guarded (`O(1)` op idle frames) 3-formaat nearest-neighbor pixel-scherpte vergelijking in `Workspace 4 & 5`.
 
 ---
 
