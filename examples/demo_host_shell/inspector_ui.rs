@@ -162,7 +162,8 @@ impl MockFontHost {
             }
             StudioSubWorkspace::LetterCagdAndStems => Self::render_harmony_controls(ui, state),
             StudioSubWorkspace::LetterMastersAndHinting => {
-                self.render_ws3_masters_icon_grid(ui, state)
+                self.render_ws3_masters_icon_grid(ui, state);
+                self.render_ws3_interactive_workbench(ui, state, tm);
             }
             StudioSubWorkspace::IconVectorAndGlass | StudioSubWorkspace::IconKineticAndTouch => {
                 self.render_icon_studio_and_kinetic_bar(ui, state);

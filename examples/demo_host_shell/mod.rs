@@ -12,6 +12,7 @@ pub mod icon_hero_templates;
 pub mod icon_studio_showcase;
 pub mod icon_studio_workbench_ui;
 pub mod inspector_ui;
+pub mod letter_studio_workbench_ui;
 pub mod mobile_thumb_hud;
 pub mod presets;
 pub mod sonoma_top_bar;
@@ -77,6 +78,10 @@ pub struct MockFontHost {
     pub last_exported_svg: String,
     pub last_synced_generation: u64,
     pub icon_layer_bundles: BTreeMap<String, IconStudioLayerBundle>,
+    pub active_master_index: usize,
+    pub master_weight_axis: f64,
+    pub trace_threshold_u8: u8,
+    pub trace_tolerance_upm: f64,
 }
 
 impl Default for MockFontHost {
@@ -91,12 +96,14 @@ impl MockFontHost {
         let glyph_library = Self::build_default_glyph_library();
         let mut kerning_pairs = BTreeMap::new();
         for ((l, r), v) in [
-            (("A", "O"), -35),
-            (("O", "A"), -35),
-            (("A", "S"), -20),
-            (("A", "V"), -70),
-            (("V", "A"), -70),
-        ] {
+            ("A", "O", -35),
+            ("O", "A", -35),
+            ("A", "S", -20),
+            ("A", "V", -70),
+            ("V", "A", -70),
+        ]
+        .map(|(l, r, v)| ((l, r), v))
+        {
             kerning_pairs.insert((l.to_owned(), r.to_owned()), v);
         }
         let mut host = Self {
@@ -145,6 +152,10 @@ impl MockFontHost {
             last_exported_svg: String::new(),
             last_synced_generation: 0,
             icon_layer_bundles: BTreeMap::new(),
+            active_master_index: 1,
+            master_weight_axis: 400.0,
+            trace_threshold_u8: 128,
+            trace_tolerance_upm: 4.0,
         };
         host.populate_extended_studio_catalog();
         host.push_log(

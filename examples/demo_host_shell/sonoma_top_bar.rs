@@ -110,17 +110,19 @@ fn render_zone_a_workspace_switcher(
             };
             host.activate_sub_workspace(sub, state, theme);
         });
-    let tabs: &[StudioSubWorkspace] = if host.studio_mode == StudioWorkspaceMode::LetterStudio {
-        &StudioSubWorkspace::LETTER_TABS
-    } else {
-        &StudioSubWorkspace::ICON_TABS
-    };
-    let labels: Vec<&str> = tabs.iter().map(|t| t.tab_label()).collect();
+    const LETTER_LABELS: [&str; 3] = ["1. Contour", "2. Bochten", "3. Masters"];
+    const ICON_LABELS: [&str; 2] = ["4. Vector & Glas", "5. Kinetisch"];
+    let (tabs, labels): (&[StudioSubWorkspace], &[&str]) =
+        if host.studio_mode == StudioWorkspaceMode::LetterStudio {
+            (&StudioSubWorkspace::LETTER_TABS, &LETTER_LABELS)
+        } else {
+            (&StudioSubWorkspace::ICON_TABS, &ICON_LABELS)
+        };
     let cur = tabs
         .iter()
         .position(|&w| w == host.active_workspace)
         .unwrap_or(0);
-    MacSegmentedControl::new(&labels, cur)
+    MacSegmentedControl::new(labels, cur)
         .id_salt("zone_a_sub_ws_tabs")
         .theme(tm)
         .show(ui, |idx| {

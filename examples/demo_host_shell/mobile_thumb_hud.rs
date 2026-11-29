@@ -220,6 +220,7 @@ impl MockFontHost {
             state.bump_content_generation();
             return;
         }
+        let before = state.snapshot();
         let z = f64::from(state.viewport.zoom.max(MIN_VIEWPORT_ZOOM));
         let (dx, dy) = (f64::from(nudge_dp.x) / z, f64::from(-nudge_dp.y) / z);
         for id in expanded_nodes_with_attached_handles(&state.contours, &state.closed_flags(), &state.selected_nodes, !eff.contains(MacThumbIntent::Alter)) {
@@ -228,6 +229,7 @@ impl MockFontHost {
             }
         }
         state.sync_paths_from_contours();
+        state.record_mutation("Thumb Joystick Nudge", before);
         state.assert_invariants();
     }
 

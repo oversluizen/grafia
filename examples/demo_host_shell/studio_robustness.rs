@@ -1,13 +1,13 @@
-//! `SPEC-019` Fase 2B (`R1.1`..`R1.5`): NASA/Apple/Linux/Oracle Zero-Crash Hardening,
-//! `O(1)` Idle-Frame Generation Guard, 2-Way Multi-Slot Word Sync, `IconStudioLayerBundle`
-//! Persistence & Adversarial `arbtest` Monkey Stress Test.
+//! `SPEC-019` Fase 2B (`R1.0`..`R1.5`): NASA/Apple/Oracle/Sun/Linux/Microsoft/Meta Zero-Crash Hardening,
+//! `O(1)` Idle-Frame Generation Guard, Canonical `export_glyph()` Writeback, Complete Attachment
+//! Isolation (`IconStudioLayerBundle` incl. Multi-Master & Components) & Adversarial `arbtest` Fuzzing.
 
 use super::sonoma_top_bar::{StudioSubWorkspace, StudioWorkspaceMode};
 use super::{DemoPreset, MockFontHost};
 use grafia::adapters::{CanvasTool, GrafiaCanvasState};
 use grafia::core::{
-    CanvasColorSublayer, ContourId, ContourStrokeStyle, Glyph, SmartCornerSpec, SymbolLayerTag,
-    VariableWidthStrokeSpec,
+    CanvasColorSublayer, CanvasComponent, CompanionMasterLayer, ContourId, ContourStrokeStyle,
+    Glyph, SmartCornerSpec, SymbolLayerTag, VariableWidthStrokeSpec,
 };
 use grafia::interaction::CommandHistory;
 use grafia::tokens::GrafiaTheme;
@@ -20,12 +20,26 @@ pub struct IconStudioLayerBundle {
     pub symbol_layer_tags: Vec<SymbolLayerTag>,
     pub smart_corners: Vec<SmartCornerSpec>,
     pub variable_width_strokes: Vec<VariableWidthStrokeSpec>,
+    pub companion_master_layers: Vec<CompanionMasterLayer>,
+    pub components: Vec<CanvasComponent>,
+}
+
+impl IconStudioLayerBundle {
+    #[must_use]
+    pub fn has_attachments(&self) -> bool {
+        !self.color_sublayers.is_empty()
+            || !self.contour_strokes.is_empty()
+            || !self.symbol_layer_tags.is_empty()
+            || !self.smart_corners.is_empty()
+            || !self.variable_width_strokes.is_empty()
+            || !self.companion_master_layers.is_empty()
+            || !self.components.is_empty()
+    }
 }
 
 impl MockFontHost {
-    /// O(1) generation-guarded writeback (`R1.1` & `R1.3`): zero heap allocations on idle frames!
-    /// Repeated glyphs in a word stream (e.g. `"A"` at slots 0 and 3 in `"AOVA"`) always resolve to
-    /// the authoritative active `state.glyph` so stale sibling slots never overwrite active edits.
+    /// O(1) generation-guarded canonical `export_glyph()` writeback (`R1.0`, `R1.1` & `R1.3`):
+    /// zero heap allocations on idle frames or unmutated tab switches!
     #[rustfmt::skip]
     pub fn sync_active_glyph_to_library(&mut self, state: &GrafiaCanvasState) {
         let gen = state.content_generation();
@@ -33,28 +47,34 @@ impl MockFontHost {
             return;
         }
         self.last_synced_generation = gen;
+        let exported = state.export_glyph();
         if state.text_stream.slots.len() > 1 {
             for slot in &state.text_stream.slots {
-                if !slot.glyph.name.is_empty() && slot.glyph.name != state.glyph.name {
+                if !slot.glyph.name.is_empty() && slot.glyph.name != exported.name {
                     self.glyph_library.insert(slot.glyph.name.clone(), slot.glyph.clone());
                 }
             }
-            if !state.glyph.name.is_empty() {
-                self.glyph_library.insert(state.glyph.name.clone(), state.glyph.clone());
+            if !exported.name.is_empty() {
+                self.glyph_library.insert(exported.name.clone(), exported);
             }
             return;
         }
-        if !state.glyph.name.is_empty() {
-            let key = state.glyph.name.clone();
-            self.glyph_library.insert(key.clone(), state.glyph.clone());
-            if key.contains('.') || !state.color_sublayers.is_empty() || !state.contour_strokes.is_empty() {
-                self.icon_layer_bundles.insert(key, IconStudioLayerBundle {
-                    color_sublayers: state.color_sublayers.clone(),
-                    contour_strokes: state.contour_strokes.clone(),
-                    symbol_layer_tags: state.icon_studio.symbol_layer_tags.clone(),
-                    smart_corners: state.smart_corners().to_vec(),
-                    variable_width_strokes: state.icon_studio.variable_width_strokes.clone(),
-                });
+        if !exported.name.is_empty() {
+            let key = exported.name.clone();
+            self.glyph_library.insert(key.clone(), exported);
+            let bundle = IconStudioLayerBundle {
+                color_sublayers: state.color_sublayers.clone(),
+                contour_strokes: state.contour_strokes.clone(),
+                symbol_layer_tags: state.icon_studio.symbol_layer_tags.clone(),
+                smart_corners: state.smart_corners().to_vec(),
+                variable_width_strokes: state.icon_studio.variable_width_strokes.clone(),
+                companion_master_layers: state.companion_master_layers.clone(),
+                components: state.components.clone(),
+            };
+            if key.contains('.') || bundle.has_attachments() {
+                self.icon_layer_bundles.insert(key, bundle);
+            } else {
+                self.icon_layer_bundles.remove(&key);
             }
         }
     }
@@ -126,11 +146,10 @@ impl MockFontHost {
         state.select_color_sublayer(None);
         state.color_sublayers.clear();
         state.contour_strokes.clear();
+        state.companion_master_layers.clear();
+        state.components.clear();
         state.icon_studio.symbol_layer_tags.clear();
         state.icon_studio.variable_width_strokes.clear();
-        for sc in state.smart_corners().to_vec() {
-            state.remove_smart_corner(sc.node_id);
-        }
         state.show_metrics = !is_icon;
         state.set_icon_keyline_grid_enabled(is_icon);
         let metrics = state.metrics.clone();
@@ -140,6 +159,8 @@ impl MockFontHost {
             state.contour_strokes = b.contour_strokes;
             state.icon_studio.symbol_layer_tags = b.symbol_layer_tags;
             state.icon_studio.variable_width_strokes = b.variable_width_strokes;
+            state.set_companion_master_layers(b.companion_master_layers);
+            state.set_components(b.components);
             for sc in b.smart_corners {
                 state.set_smart_corner(sc);
             }
@@ -155,7 +176,7 @@ impl MockFontHost {
 pub fn verify_r1_zero_crash_and_arbtest_stress() {
     use super::super::GrafiaVectorCanvasDemo;
     use super::StudioCanvasTab;
-    use grafia::core::{ColorLayerPaint, LineCapStyle, LineJoinStyle, StrokePosition};
+    use grafia::core::{ColorLayerPaint, LineCapStyle, LineJoinStyle, PostScriptHint, PostScriptHintAxis, StrokePosition};
 
     let mut app = GrafiaVectorCanvasDemo::new();
     // 1. R1.1: 2-Way Multi-Slot Word ("AOVA", repeated "A" at slots 0 & 3) <-> Single Letter ("/A") Sync
@@ -168,26 +189,29 @@ pub fn verify_r1_zero_crash_and_arbtest_stress() {
     app.host.open_or_activate_tab(StudioCanvasTab::glyph("A"), &mut app.state, &mut app.theme);
     assert_eq!(app.state.glyph.name, "A");
     assert_eq!(app.state.contours[0][0].point, mutated_pt0);
+    app.state.add_postscript_hint(PostScriptHint {
+        id: 77, axis: PostScriptHintAxis::Horizontal, origin_upm: 0.0, width_upm: 64.0,
+        is_ghost: false, top_ghost: false, start_node: None, end_node: None, selected: false,
+    });
     app.state.select_all_nodes();
     app.state.flip_horizontal();
     let flipped_pt0 = app.state.contours[0][0].point;
     app.host.open_or_activate_tab(StudioCanvasTab::word_stream("AOVA"), &mut app.state, &mut app.theme);
     assert_eq!(app.state.text_stream.slots[0].glyph.contours[0].nodes[0].point, flipped_pt0);
     assert_eq!(app.state.text_stream.slots[3].glyph.contours[0].nodes[0].point, flipped_pt0);
+    assert_eq!(app.state.text_stream.slots[0].glyph.postscript_hints.len(), 1);
 
     // 2. R1.2: Empty-Glyph Resilience (Delete all nodes -> 0 contours -> switch tabs -> recover)
     app.host.open_or_activate_tab(StudioCanvasTab::glyph("O"), &mut app.state, &mut app.theme);
+    assert!(app.state.postscript_hints.is_empty());
     app.state.select_all_nodes();
     let del_ev = egui::Event::Key {
-        key: egui::Key::Delete,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
+        key: egui::Key::Delete, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
     };
     let _ = grafia::adapters::keyboard::dispatch_keyboard_event(&mut app.state, &del_ev, false, false, false, egui::Rect::EVERYTHING);
     assert!(app.state.contours.is_empty());
     app.host.open_or_activate_tab(StudioCanvasTab::glyph("A"), &mut app.state, &mut app.theme);
+    assert_eq!(app.state.postscript_hints.len(), 1);
     app.host.open_or_activate_tab(StudioCanvasTab::glyph("O"), &mut app.state, &mut app.theme);
     assert!(app.state.contours.is_empty() && app.state.validate_invariants().is_ok());
 
@@ -205,13 +229,14 @@ pub fn verify_r1_zero_crash_and_arbtest_stress() {
     });
     app.state.icon_studio.kinetic.playing = true;
     app.host.open_or_activate_tab(StudioCanvasTab::glyph("A"), &mut app.state, &mut app.theme);
-    assert!(!app.state.icon_studio.kinetic.playing && !app.state.history.can_undo());
+    assert!(!app.state.icon_studio.kinetic.playing && !app.state.history.can_undo() && app.state.color_sublayers.is_empty());
     app.host.open_or_activate_tab(StudioCanvasTab::glyph(&custom_ic), &mut app.state, &mut app.theme);
     assert_eq!(app.state.color_sublayers.len(), 1);
     assert_eq!(app.state.color_sublayers[0].name, "CustomGlass");
     assert_eq!(app.state.contour_strokes.get(&ContourId(1)).map(|s| s.width), Some(28.0));
 
     verify_r15_idle_guard_and_arbtest_fuzz(&mut app);
+    super::letter_studio_workbench_ui::verify_m3_letter_studio_workflows();
 }
 
 #[cfg(not(target_arch = "wasm32"))]

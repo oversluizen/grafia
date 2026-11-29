@@ -1,5 +1,5 @@
 //! `SPEC-019` Fase 1 & 2 (`M1.1`..`M2.4`): `StudioProject` Catalog,
-//! Multi-Tab Canvas Bar, `[ ▦ Overzicht ]` Font & Icon Grid View, and W3C SVG Export.
+//! Multi-Tab Canvas Bar, Zero-Clone `O(N)` `[ ▦ Overzicht ]` Font & Icon Grid View, and W3C SVG Export.
 
 use super::sonoma_top_bar::{liquid_glass_capsule_frame, section_header_text, StudioWorkspaceMode};
 use super::MockFontHost;
@@ -93,7 +93,6 @@ impl MockFontHost {
         state: &mut GrafiaCanvasState,
         theme: &mut GrafiaTheme,
     ) {
-        self.last_synced_generation = 0;
         self.sync_active_glyph_to_library(state);
         let idx = self
             .open_tabs
@@ -110,7 +109,6 @@ impl MockFontHost {
 
     #[rustfmt::skip]
     pub fn create_new_glyph_or_icon(&mut self, is_icon: bool, state: &mut GrafiaCanvasState, theme: &mut GrafiaTheme) -> String {
-        self.last_synced_generation = 0;
         self.sync_active_glyph_to_library(state);
         let mut n = 1usize;
         let key = loop {
@@ -151,7 +149,6 @@ impl MockFontHost {
             liquid_glass_capsule_frame(&tm).show(ui, |ui| {
                 let mut g_state = [self.show_font_grid_view];
                 if MacSegmentedControl::new(&["\u{f804} Overzicht"], 0).id_salt("studio_font_grid_toggle").theme(&tm).show_multi(ui, &mut g_state).is_some() {
-                    self.last_synced_generation = 0;
                     self.sync_active_glyph_to_library(state);
                     self.show_font_grid_view = g_state[0];
                 }
@@ -166,13 +163,11 @@ impl MockFontHost {
                     }
                 }
                 if let Some(i) = clicked_tab {
-                    self.last_synced_generation = 0;
                     self.sync_active_glyph_to_library(state);
                     (self.active_tab_index, self.show_font_grid_view) = (i, false);
                     self.load_tab_onto_canvas(i, state, theme);
                 }
                 if let Some(i) = closed_tab {
-                    self.last_synced_generation = 0;
                     self.sync_active_glyph_to_library(state);
                     self.open_tabs.remove(i);
                     self.active_tab_index = self.active_tab_index.min(self.open_tabs.len().saturating_sub(1));
@@ -191,29 +186,27 @@ impl MockFontHost {
         liquid_glass_capsule_frame(&tm).show(ui, |ui| {
             self.render_font_grid_header_bar(ui, state, theme, &tm);
             ui.separator();
-            let keys: Vec<String> = self.glyph_library.keys().filter(|k| self.font_grid_filter.matches(k)).cloned().collect();
             let cols = ((ui.available_width() / GRID_COL_STEP_DP).floor() as usize).clamp(GRID_COLS_MIN, GRID_COLS_MAX);
+            let filter = self.font_grid_filter;
+            let mut open_key = None;
             ScrollArea::vertical().id_salt("studio_font_grid_scroll").show(ui, |s_ui| {
                 Grid::new("studio_font_and_icon_tiles_grid").num_columns(cols).spacing([GRID_SPACING_DP, GRID_SPACING_DP]).show(s_ui, |g_ui| {
-                    let mut open_key = None;
-                    for (idx, k) in keys.iter().enumerate() {
-                        if let Some(g) = self.glyph_library.get(k) {
-                            let pts: usize = g.contours.iter().map(|c| c.nodes.len()).sum();
-                            let title = if k.contains('.') { format!("❖ {k}\n{:.0}×{:.0} · {pts} pt", g.width, g.height) } else { format!("/{k}\nADV {:.0} · {pts} pt", g.width) };
-                            let btn = Button::selectable(state.glyph.name == *k, RichText::new(title).strong());
-                            if g_ui.add_sized(Vec2::new(GRID_CARD_W_DP, GRID_CARD_H_DP), btn).on_hover_text("Klik om te openen op het Vector-Canvas").clicked() {
-                                open_key = Some(k.clone());
-                            }
+                    for (idx, (k, g)) in self.glyph_library.iter().filter(|(k, _)| filter.matches(k)).enumerate() {
+                        let pts: usize = g.contours.iter().map(|c| c.nodes.len()).sum();
+                        let title = if k.contains('.') { format!("❖ {k}\n{:.0}×{:.0} · {pts} pt", g.width, g.height) } else { format!("/{k}\nADV {:.0} · {pts} pt", g.width) };
+                        let btn = Button::selectable(state.glyph.name == *k, RichText::new(title).strong());
+                        if g_ui.add_sized(Vec2::new(GRID_CARD_W_DP, GRID_CARD_H_DP), btn).on_hover_text("Klik om te openen op het Vector-Canvas").clicked() {
+                            open_key = Some(k.clone());
                         }
                         if idx % cols == cols - 1 {
                             g_ui.end_row();
                         }
                     }
-                    if let Some(k) = open_key {
-                        self.open_or_activate_tab(StudioCanvasTab::glyph(k), state, theme);
-                    }
                 });
             });
+            if let Some(k) = open_key {
+                self.open_or_activate_tab(StudioCanvasTab::glyph(k), state, theme);
+            }
         });
     }
 

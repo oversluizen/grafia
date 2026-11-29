@@ -64,11 +64,11 @@ flowchart LR
 
 ---
 
-### Fase 3 — Volwaardige Letter Studio: Multi-Master, Hinting, Eigen Scan-Trace & Kerning-Tabel (`M3.1` – `M3.4`)
-- **`M3.1` — Echte Multi-MasterLaag-Kiezer (`[ Light | Regular | Bold ]`):** Schakel per letter tussen de 3 master-gewichten, kopieer contouren van Regular naar Light/Bold en toon een live `wght`-interpolatieschuif in de onderste Specimen-balk.
-- **`M3.2` — Interactieve Hinting-Creatie (`Workspace 3: Masters`):** Voeg vanuit geselecteerde knopen zelf een nieuwe `PostScriptHint` of `TrueTypeVisualInstruction` toe (of verwijder hem) en kies de PPEM-pixelgrootte (`12 / 16 / 24 / 32 px`).
-- **`M3.3` — Eigen Scan-Onderlegger & Parameter-Gestuurde Auto-Trace:** Laad of genereer een grijswaarden-scan op het canvas met instelbare drempelwaarde (`Threshold`) en fouttolerantie voor `trace_active_background_image`.
-- **`M3.4` — Compacte Kerning- & Metriek-Tabel Popover:** Overzicht van alle actieve kerning-paren (`A–V`, `A–O`, etc.) met directe `±5 UPM` steppers en toevoegen van een nieuw kerning-paar voor het actieve caret-paar op het canvas.
+### Fase 3 — Volwaardige Letter Studio: Multi-Master, Hinting, Eigen Scan-Trace & Kerning-Tabel (`M3.1` – `M3.4`) — `[x] VOLTOOID & GEVERIFIEERD`
+- **`M3.1` — Echte Multi-MasterLaag-Kiezer (`[ Light | Regular | Bold ]`):** Schakel per letter tussen de 3 master-gewichten (`switch_active_master_layer`), kopieer contouren van Regular naar Light/Bold (`copy_active_contours_to_all_masters`) en scrub met een live `wght`-interpolatieschuif (`100..900`, `apply_live_weight_interpolation`).
+- **`M3.2` — Interactieve Hinting-Creatie (`Workspace 3: Masters`):** Voeg vanuit geselecteerde knopen zelf een nieuwe `PostScriptHint` (`+H` / `+V`) of `TrueTypeVisualInstruction` (`+TT`) toe, verwijder de geselecteerde hint (`−`) en kies de PPEM-pixelgrootte (`12 / 16 / 24 / 32 px`).
+- **`M3.3` — Eigen Scan-Onderlegger & Parameter-Gestuurde Auto-Trace:** Instelbare drempelwaarde (`Luma` `32..224`) en fouttolerantie (`Tol` `1.0..25.0 UPM`) voor `run_parameterized_auto_trace`.
+- **`M3.4` — Compacte Kerning- & Metriek-Tabel:** Overzicht van alle actieve kerning-paren (`A–O`, `A–S`, `A–V`, `O–A`, `V–A`) met directe `±5 UPM` steppers die `kern_with_prev` en `origin_x_upm` in `"AOVA"` live herberekenen.
 
 ---
 
