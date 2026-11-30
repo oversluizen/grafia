@@ -213,7 +213,7 @@ impl MockFontHost {
     pub fn render_ws3_interactive_workbench(&mut self, ui: &mut Ui, state: &mut GrafiaCanvasState, tm: &MacTheme) {
         ui.separator();
         ui.label(section_header_text("M3.1 MULTI-MASTER & WGHT-AS (100–900)", tm));
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             MacSegmentedControl::new(&MASTER_LABELS, self.active_master_index.min(2)).id_salt("ws3_master_layer_seg").theme(tm).show(ui, |idx| {
                 self.switch_active_master_layer(idx, state);
             });
@@ -222,28 +222,30 @@ impl MockFontHost {
             }
         });
         let mut wght = self.master_weight_axis;
+        ui.spacing_mut().slider_width = 128.0;
         if ui.add(Slider::new(&mut wght, WGHT_MIN..=WGHT_MAX).text("wght")).on_hover_text("Live lineaire interpolatie tussen Light (100), Regular (400) en Bold (900)").changed() {
             self.apply_live_weight_interpolation(wght, state);
         }
         ui.separator();
         ui.label(section_header_text("M3.2 HINTING EDITOR & PPEM RASTER", tm));
-        ui.horizontal_wrapped(|ui| {
-            let cur_p = PPEM_CHOICES.iter().position(|&p| p == state.truetype_instructor_ppem).unwrap_or(1);
-            MacSegmentedControl::new(&PPEM_LABELS, cur_p).id_salt("ws3_ppem_seg").theme(tm).show(ui, |idx| {
-                self.set_hinting_ppem(PPEM_CHOICES[idx], state);
-            });
-            if icon_tile(ui, "+H", "PostScript Horizontale Stam-Hint toevoegen vanuit selectie") { let _ = self.add_interactive_postscript_hint(true, state); }
-            if icon_tile(ui, "+V", "PostScript Verticale Stam-Hint toevoegen vanuit selectie") { let _ = self.add_interactive_postscript_hint(false, state); }
-            if icon_tile(ui, "+TT", "TrueType Anker/Stam-Instructie toevoegen op actief PPEM-raster") { let _ = self.add_interactive_truetype_instruction(state); }
-            if icon_tile(ui, "−", "Geselecteerde PostScript of TrueType Hint verwijderen") { let _ = self.delete_active_hint_or_instruction(state); }
+        let cur_p = PPEM_CHOICES.iter().position(|&p| p == state.truetype_instructor_ppem).unwrap_or(1);
+        MacSegmentedControl::new(&PPEM_LABELS, cur_p).id_salt("ws3_ppem_seg").theme(tm).show(ui, |idx| {
+            self.set_hinting_ppem(PPEM_CHOICES[idx], state);
+        });
+        Grid::new("ws3_hinting_actions_4col").num_columns(4).spacing([4.0, 4.0]).show(ui, |g_ui| {
+            if icon_tile(g_ui, "+H", "PostScript Horizontale Stam-Hint toevoegen vanuit selectie") { let _ = self.add_interactive_postscript_hint(true, state); }
+            if icon_tile(g_ui, "+V", "PostScript Verticale Stam-Hint toevoegen vanuit selectie") { let _ = self.add_interactive_postscript_hint(false, state); }
+            if icon_tile(g_ui, "+TT", "TrueType Anker/Stam-Instructie toevoegen op actief PPEM-raster") { let _ = self.add_interactive_truetype_instruction(state); }
+            if icon_tile(g_ui, "−", "Geselecteerde PostScript of TrueType Hint verwijderen") { let _ = self.delete_active_hint_or_instruction(state); }
+            g_ui.end_row();
         });
         ui.separator();
-        ui.label(section_header_text("M3.3 SCAN AUTO-TRACE & M3.4 KERNING-PAREN", tm));
-        ui.horizontal_wrapped(|ui| {
-            ui.add(Slider::new(&mut self.trace_threshold_u8, 32..=224).text("Luma")).on_hover_text("Helderheids-drempelwaarde (0..255) voor Scan Auto-Trace");
-            ui.add(Slider::new(&mut self.trace_tolerance_upm, 1.0..=25.0).text("Tol")).on_hover_text("Bézier curve-fit fouttolerantie in UPM");
+        ui.label(section_header_text("M3.3 SCAN AUTO-TRACE & M3.4 KERNING", tm));
+        ui.horizontal(|ui| {
+            ui.add(Slider::new(&mut self.trace_threshold_u8, 32..=224).text("Luma")).on_hover_text("Helderheids-drempelwaarde (32..224) voor Scan Auto-Trace");
             if icon_tile(ui, "\u{f804}", "Voer Scan Auto-Trace uit met deze Luma & Tolerantie") { let _ = self.run_parameterized_auto_trace(state); }
         });
+        ui.add(Slider::new(&mut self.trace_tolerance_upm, 1.0..=25.0).text("Tol UPM")).on_hover_text("Bézier curve-fit fouttolerantie in UPM");
         self.render_compact_kerning_table(ui, state);
     }
 

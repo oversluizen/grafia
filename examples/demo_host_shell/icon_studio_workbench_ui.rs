@@ -1,6 +1,6 @@
-//! `SPEC-017 §2.9`, `SPEC-018` & `SPEC-019` Fase 4 (`M4.1`..`M4.4`): Volwaardige Icon Studio Workflows —
-//! Sublaag-Beheer (`+L`, `⎘`, `−L`), Frosted Color-Swatch & `COLRv1` Gradiënt-Kiezer (`Vlak`, `Lineair`, `Radiaal`),
-//! Instelbare `Vitrea` Liquid Glass Fysica (`IOR`, `Dome`, `Glans`), en `16px / 24px / 32px` Crispness Strip.
+//! `SPEC-017 §2.9`, `SPEC-018` & `SPEC-019` Fase 4 (`M4.1`..`M4.4`): Apple HIG Icon Studio Workflows —
+//! Sublaag-Beheer (`+L`, `⎘`, `−L`), Ronde macOS Color Wells & `COLRv1` Gradiënt-Kiezer (`Vlak`, `Lineair`, `Radiaal`),
+//! Geordende `Vitrea` Liquid Glass Fysica (`IOR`, `Bevel`, `Fresnel`), en Gekaderde `16px / 24px / 32px` Crispness Wells.
 
 use super::color_and_hinting_presets::{paint_kind_and_primary, PAINT_KIND_LABELS, SWATCH_PALETTE};
 use super::icon_studio_showcase::{
@@ -10,7 +10,10 @@ use super::inspector_ui::{icon_tile, icon_tile_toggle};
 use super::sonoma_top_bar::section_header_text;
 use super::toolbar_specs::GRID_SPACING_DP;
 use super::{DemoPreset, MockFontHost, ShowcaseChapter};
-use egui::{Button, Color32, ColorImage, Grid, Image, Slider, TextureOptions, Ui, Vec2};
+use egui::{
+    Color32, ColorImage, CornerRadius, Grid, Image, Sense, Slider, Stroke, StrokeKind,
+    TextureOptions, Ui, Vec2,
+};
 use egui_macview::{MacSegmentedControl, MacSymbol};
 use grafia::adapters::{CanvasTool, CanvasViewMode, GrafiaCanvasState};
 use grafia::core::{
@@ -19,7 +22,7 @@ use grafia::core::{
 };
 
 const CRISPNESS_SIZES_PX: [u32; 3] = [16, 24, 32];
-const CRISPNESS_DISPLAY_DP: [f32; 3] = [18.0, 22.0, 26.0];
+const CRISPNESS_DISPLAY_DP: [f32; 3] = [16.0, 22.0, 28.0];
 const STROKE_CYCLE_WIDTHS_UPM: [f64; 3] = [0.0, 24.0, 40.0];
 const KNOCKOUT_SLIDER_MAX_UPM: f64 = 48.0;
 
@@ -122,24 +125,29 @@ impl MockFontHost {
             g_ui.end_row();
         });
         let sel = st.selected_color_sublayer_index();
-        ui.horizontal_wrapped(|ui| {
-            if icon_tile(ui, "+L", "M4.1 Nieuwe Kleurlaag aanmaken vanuit huidige contouren") { let _ = self.add_color_sublayer_from_active_contours(st); }
-            if sel.is_some() && icon_tile(ui, "\u{f77e}", "M4.1 Geselecteerde kleurlaag dupliceren") { let _ = self.duplicate_selected_color_sublayer(st); }
-            if sel.is_some() && icon_tile(ui, "−L", "M4.1 Geselecteerde kleurlaag verwijderen") { let _ = self.delete_selected_color_sublayer(st); }
-            for idx in 0..st.color_sublayers.len() {
-                let tip = st.color_sublayers.get(idx).map_or_else(String::new, |s| format!("Sublaag {} · {}", idx + 1, s.name));
-                if icon_tile_toggle(ui, sel == Some(idx), &format!("L{}", idx + 1), &tip) {
-                    st.select_color_sublayer(Some(idx));
-                    if let Some(sub) = st.color_sublayers.get(idx) {
-                        st.selected_nodes = sub.contours.iter().flat_map(|c| c.nodes.iter().map(|n| n.id)).collect();
-                    }
-                }
+        Grid::new("icon_sublayer_crud_row_4col").num_columns(4).spacing([GRID_SPACING_DP * 2.0, GRID_SPACING_DP * 2.0]).show(ui, |g_ui| {
+            if icon_tile(g_ui, "+L", "M4.1 Nieuwe Kleurlaag aanmaken vanuit huidige contouren") { let _ = self.add_color_sublayer_from_active_contours(st); }
+            if icon_tile(g_ui, "\u{f77e}", "M4.1 Geselecteerde kleurlaag dupliceren") { let _ = self.duplicate_selected_color_sublayer(st); }
+            if icon_tile(g_ui, "−L", "M4.1 Geselecteerde kleurlaag verwijderen") { let _ = self.delete_selected_color_sublayer(st); }
+            if icon_tile(g_ui, "↕", "Z-Order Wisselen [⌘] / ⌘[]") && !st.reorder_selected_color_sublayer(1) {
+                let _ = st.reorder_selected_color_sublayer(-1);
             }
-            if sel.is_some() {
-                if icon_tile(ui, "↓", "Z-Order Omlaag [⌘[]") { let _ = st.reorder_selected_color_sublayer(-1); }
-                if icon_tile(ui, "↑", "Z-Order Omhoog [⌘]]") { let _ = st.reorder_selected_color_sublayer(1); }
-            }
+            g_ui.end_row();
         });
+        if !st.color_sublayers.is_empty() {
+            Grid::new("icon_sublayer_tabs_4col").num_columns(4).spacing([GRID_SPACING_DP * 2.0, GRID_SPACING_DP * 2.0]).show(ui, |g_ui| {
+                for idx in 0..st.color_sublayers.len() {
+                    let tip = st.color_sublayers.get(idx).map_or_else(String::new, |s| format!("Sublaag {} · {}", idx + 1, s.name));
+                    if icon_tile_toggle(g_ui, sel == Some(idx), &format!("L{}", idx + 1), &tip) {
+                        st.select_color_sublayer(Some(idx));
+                        if let Some(sub) = st.color_sublayers.get(idx) {
+                            st.selected_nodes = sub.contours.iter().flat_map(|c| c.nodes.iter().map(|n| n.id)).collect();
+                        }
+                    }
+                    if idx % 4 == 3 { g_ui.end_row(); }
+                }
+            });
+        }
     }
 
     #[rustfmt::skip]
@@ -163,14 +171,22 @@ impl MockFontHost {
                 if icon_tile(g_ui, dir_icon, dir_tip) { let _ = st.set_selected_sublayer_draw_direction(next_dir); }
                 g_ui.end_row();
             });
-            let cur_kind = st.color_sublayers.get(sel_idx).map_or(0, |s| paint_kind_and_primary(&s.paint).0);
-            ui.horizontal_wrapped(|ui| {
-                MacSegmentedControl::new(&PAINT_KIND_LABELS, cur_kind).id_salt("m42_paint_kind_seg").theme(tm).show(ui, |idx| {
-                    let _ = self.set_selected_sublayer_paint_kind(idx, st);
-                });
+            let (cur_kind, cur_rgba) = st.color_sublayers.get(sel_idx).map_or((0, SWATCH_PALETTE[0].0), |s| paint_kind_and_primary(&s.paint));
+            MacSegmentedControl::new(&PAINT_KIND_LABELS, cur_kind).id_salt("m42_paint_kind_seg").theme(tm).show(ui, |idx| {
+                let _ = self.set_selected_sublayer_paint_kind(idx, st);
+            });
+            ui.horizontal(|ui| {
                 for (rgba, name) in SWATCH_PALETTE {
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
                     let c32 = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
-                    if ui.add(Button::new("■").fill(c32)).on_hover_text(format!("M4.2 Kleurstaal: {name}")).clicked() {
+                    let is_sel = cur_rgba[0] == rgba[0] && cur_rgba[1] == rgba[1] && cur_rgba[2] == rgba[2];
+                    ui.painter().circle_filled(rect.center(), 8.0, c32);
+                    ui.painter().circle_stroke(rect.center(), 8.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 45)));
+                    if is_sel || resp.hovered() {
+                        let ring_col = if is_sel { Color32::from_rgb(0, 122, 255) } else { tm.secondary_label() };
+                        ui.painter().circle_stroke(rect.center(), 10.2, Stroke::new(1.5, ring_col));
+                    }
+                    if resp.on_hover_text(format!("M4.2 Apple Color Well: {name}")).clicked() {
                         let _ = self.set_selected_sublayer_swatch_rgba(rgba, st);
                     }
                 }
@@ -195,20 +211,23 @@ impl MockFontHost {
 
     #[rustfmt::skip]
     fn render_selected_sublayer_stroke_and_halo(ui: &mut Ui, st: &mut GrafiaCanvasState, sel_idx: usize, cur_ko: f64) {
-        if let Some(cid) = st.color_sublayers.get(sel_idx).and_then(|s| s.contours.first().map(|c| c.id)) {
-            let cur_w = st.contour_strokes.get(&cid).map_or(0.0, |s| s.width);
-            if ui.selectable_label(cur_w > 0.0, format!("Streek {cur_w:.0}")).clicked() {
-                let next_w = STROKE_CYCLE_WIDTHS_UPM.iter().copied().find(|&w| w > cur_w + 1.0).unwrap_or(0.0);
-                st.set_contour_stroke(cid, ContourStrokeStyle {
-                    width: next_w, height: next_w, position: StrokePosition::Center,
-                    cap_start: LineCapStyle::Round, cap_end: LineCapStyle::Round, join: LineJoinStyle::Round,
-                });
+        ui.spacing_mut().slider_width = 110.0;
+        ui.horizontal(|ui| {
+            if let Some(cid) = st.color_sublayers.get(sel_idx).and_then(|s| s.contours.first().map(|c| c.id)) {
+                let cur_w = st.contour_strokes.get(&cid).map_or(0.0, |s| s.width);
+                if icon_tile_toggle(ui, cur_w > 0.0, &format!("{cur_w:.0}pt"), "Wissel streekdikte (0 / 24 / 40 UPM)") {
+                    let next_w = STROKE_CYCLE_WIDTHS_UPM.iter().copied().find(|&w| w > cur_w + 1.0).unwrap_or(0.0);
+                    st.set_contour_stroke(cid, ContourStrokeStyle {
+                        width: next_w, height: next_w, position: StrokePosition::Center,
+                        cap_start: LineCapStyle::Round, cap_end: LineCapStyle::Round, join: LineJoinStyle::Round,
+                    });
+                }
             }
-        }
-        let mut ko = cur_ko;
-        if ui.add(Slider::new(&mut ko, 0.0..=KNOCKOUT_SLIDER_MAX_UPM).text("Halo")).changed() {
-            let _ = st.set_selected_sublayer_knockout_margin(ko);
-        }
+            let mut ko = cur_ko;
+            if ui.add(Slider::new(&mut ko, 0.0..=KNOCKOUT_SLIDER_MAX_UPM).text("Halo")).changed() {
+                let _ = st.set_selected_sublayer_knockout_margin(ko);
+            }
+        });
     }
 
     #[rustfmt::skip]
@@ -243,19 +262,24 @@ impl MockFontHost {
             if folds > 1 && icon_tile(g_ui, "\u{f53d}", "Symmetrie-Rozet Vastbakken (Bake Symmetry)") { let _ = st.bake_radial_symmetry(); }
             g_ui.end_row();
         });
-        ui.label(section_header_text("M4.3 VITREA LIQUID GLASS FYSICA & M4.4 CRISPNESS", tm));
+        ui.label(section_header_text("M4.3 VITREA GLAS & M4.4 CRISPNESS (16/24/32)", tm));
+        ui.spacing_mut().slider_width = 52.0;
         let (mut ior, mut dome, mut spec) = (st.icon_studio.liquid_glass.ior_base, st.icon_studio.liquid_glass.dome_radius_upm, st.icon_studio.liquid_glass.specular_intensity);
-        ui.horizontal_wrapped(|ui| {
-            let c1 = ui.add(Slider::new(&mut ior, 1.10..=2.35).text("IOR")).on_hover_text("Brekingsindex (Index of Refraction 1.10..2.35)").changed();
-            let c2 = ui.add(Slider::new(&mut dome, 8.0..=140.0).text("Bevel")).on_hover_text("Randafschuining / Dome-straal in UPM").changed();
-            let c3 = ui.add(Slider::new(&mut spec, 0.10..=2.00).text("Fresnel")).on_hover_text("Fresnel Spiegelglans-intensiteit").changed();
-            if c1 || c2 || c3 { self.set_liquid_glass_params(ior, dome, spec, st); }
+        ui.horizontal(|ui| {
+            let c1 = ui.add(Slider::new(&mut ior, 1.10..=2.35).text("IOR")).on_hover_text("Brekingsindex (1.10..2.35)").changed();
+            let c2 = ui.add(Slider::new(&mut dome, 8.0..=140.0).text("Bvl")).on_hover_text("Randafschuining / Dome-straal in UPM").changed();
+            if c1 || c2 { self.set_liquid_glass_params(ior, dome, spec, st); }
         });
-        ui.horizontal(|ui| self.render_crispness_multi_size_strip(ui, st));
+        ui.horizontal(|ui| {
+            if ui.add(Slider::new(&mut spec, 0.10..=2.00).text("Glans")).on_hover_text("Fresnel Spiegelglans-intensiteit").changed() {
+                self.set_liquid_glass_params(ior, dome, spec, st);
+            }
+        });
+        ui.horizontal(|ui| self.render_crispness_multi_size_strip(ui, st, tm));
     }
 
     #[rustfmt::skip]
-    fn render_crispness_multi_size_strip(&mut self, ui: &mut Ui, st: &GrafiaCanvasState) {
+    fn render_crispness_multi_size_strip(&mut self, ui: &mut Ui, st: &GrafiaCanvasState, tm: &egui_macview::MacTheme) {
         let (gen, dark) = (st.content_generation(), st.theme.is_dark());
         let hit = self.crispness_badge_cache.as_ref().is_some_and(|(g, d, _)| *g == gen && *d == dark);
         if !hit {
@@ -277,8 +301,11 @@ impl MockFontHost {
         }
         if let Some((_, _, texs)) = &self.crispness_badge_cache {
             for (i, tex) in texs.iter().enumerate() {
-                ui.label(format!("{}px:", CRISPNESS_SIZES_PX[i]));
-                ui.add(Image::from_texture((tex.id(), Vec2::splat(CRISPNESS_DISPLAY_DP[i]))));
+                ui.label(format!("{}px", CRISPNESS_SIZES_PX[i]));
+                let (well_r, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+                ui.painter().rect(well_r, CornerRadius::same(6), Color32::from_rgba_unmultiplied(244, 246, 250, 235), Stroke::new(1.0, tm.separator()), StrokeKind::Inside);
+                let img_r = egui::Rect::from_center_size(well_r.center(), Vec2::splat(CRISPNESS_DISPLAY_DP[i]));
+                Image::from_texture((tex.id(), img_r.size())).paint_at(ui, img_r);
             }
         }
     }
