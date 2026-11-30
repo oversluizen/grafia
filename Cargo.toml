@@ -76,14 +76,6 @@ name = "adversarial_m4_headless_tests"
 path = "tests/adversarial_m4_headless_tests.rs"
 
 [[test]]
-name = "input_clipping_tests"
-path = "tests/input_clipping_tests.rs"
-
-[[test]]
-name = "shape_locator_tests"
-path = "tests/shape_locator_tests.rs"
-
-[[test]]
 name = "curve_manipulation_tests"
 path = "tests/curve_manipulation_tests.rs"
 

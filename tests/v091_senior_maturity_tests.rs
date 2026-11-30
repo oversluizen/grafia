@@ -1042,3 +1042,82 @@ fn tc_maturity_015_fase10_security_svg_xss_recursion_and_coord_bounds_hardening(
         "M10.2: Extreme coordinates (|x| > 100_000 UPM) must be rejected before flatten/rasterization"
     );
 }
+
+#[test]
+fn tc_maturity_016_fase11_bg_image_bounds_svg_node_cap_bundle_nan_and_history_cap() {
+    use grafia::core::import_w3c_icon_svg;
+    use grafia::tokens::CanvasBackgroundImage;
+    use std::fmt::Write as _;
+
+    // 1. M11.1: Truncated CanvasBackgroundImage rgba_pixels buffer must be caught by validate_invariants()
+    // and must NEVER panic when uploaded through get_or_upload_background_texture:
+    let mut st = GrafiaCanvasState::init_glyph_a();
+    st.background_image = Some(CanvasBackgroundImage::new(vec![255, 0, 0, 255], 100, 100));
+    assert!(
+        st.validate_invariants().is_err(),
+        "M11.1: validate_invariants must reject CanvasBackgroundImage with truncated rgba_pixels"
+    );
+    let ctx = egui::Context::default();
+    let _tex = grafia::render::get_or_upload_background_texture(
+        &ctx,
+        1,
+        st.background_image.as_ref().expect("bg"),
+        [0, 0, 100, 100],
+    );
+
+    // 2. M11.2a: SVG polygon with > 4096 vertices in a single contour must be rejected against O(N^2) DoS
+    let mut huge_poly_svg = String::from(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><polygon points=\"",
+    );
+    for i in 0..4200 {
+        let _ = write!(huge_poly_svg, "{} {} ", i % 900, (i * 7) % 900);
+    }
+    huge_poly_svg.push_str("\"/></svg>");
+    assert!(
+        import_w3c_icon_svg(&huge_poly_svg).is_err(),
+        "M11.2: SVG contour exceeding MAX_SVG_CONTOUR_NODES (4096) must be rejected cleanly"
+    );
+
+    // 3. M11.2b: Extreme coordinate (1e250) inside icon_layer_bundles sublayer contour in .grafia.json must be rejected
+    let mut app = demo_app::GrafiaVectorCanvasDemo::new();
+    let ic_key = app
+        .host
+        .create_new_glyph_or_icon(true, &mut app.state, &mut app.theme);
+    let _ = app
+        .host
+        .add_color_sublayer_from_active_contours(&mut app.state);
+    app.host.sync_active_glyph_to_library(&app.state);
+    app.host.open_or_activate_tab(
+        demo_app::demo_host_shell::StudioCanvasTab::glyph("A"),
+        &mut app.state,
+        &mut app.theme,
+    );
+    if let Some(b) = app.host.icon_layer_bundles.get_mut(&ic_key) {
+        b.color_sublayers[0].contours[0].nodes[0].point.x.0 = 1.0e250;
+    }
+    let bad_bundle_json = app.host.export_project_to_grafia_json(&app.state);
+    assert_eq!(
+        app.host
+            .import_project_from_grafia_json(&bad_bundle_json, &mut app.state, &mut app.theme),
+        Err("Archive contains invalid geometry"),
+        "M11.2: Extreme coordinates inside icon_layer_bundles must be rejected by import_project_from_grafia_json"
+    );
+
+    // 4. M11.3: Bounded CommandHistory ring-cap (MAX_UNDO_HISTORY_LEN = 256)
+    let mut st_hist = GrafiaCanvasState::init_glyph_a();
+    st_hist.select_all_nodes();
+    for _ in 0..300 {
+        let before = st_hist.snapshot();
+        st_hist.record_drag_start();
+        st_hist.apply_node_displacement(1.0, 0.0, false);
+        st_hist.record_mutation("Nudge", before);
+    }
+    let mut undo_count = 0_usize;
+    while st_hist.undo() {
+        undo_count += 1;
+    }
+    assert_eq!(
+        undo_count, 256,
+        "M11.3: CommandHistory must cap undo_stack at MAX_UNDO_HISTORY_LEN (256) per NASA JPL Rule 3"
+    );
+}

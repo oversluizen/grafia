@@ -2419,4 +2419,29 @@ fn test_consolidated_m2_marquee_diagonals_pen_close_lyon_mesh_and_shortcuts() {
     let _ = run_canvas_frame(&ctx, &mut st_k, &theme, sp_up);
     assert_eq!(st_k.view_mode, CanvasViewMode::EditWireframe);
     assert!(st_k.selected_nodes.is_empty());
+
+    // 4. Input clipping: clicks outside canvas_rect (in a 40dp top toolbar) must not add nodes or clear selection
+    let mut st_clip = GrafiaCanvasState::init_glyph_a();
+    st_clip.active_tool = CanvasTool::Pen;
+    let init_nodes: usize = st_clip.contours.iter().map(|c| c.len()).sum();
+    let mut raw_clip = RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            Pos2::ZERO,
+            egui::vec2(800.0, 600.0),
+        )),
+        ..Default::default()
+    };
+    raw_clip.events.push(Event::PointerButton {
+        pos: Pos2::new(25.0, 20.0),
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: EguiModifiers::NONE,
+    });
+    let mut out_clip = ctx.run_ui(raw_clip, |ui| {
+        let _ = ui.allocate_exact_size(egui::vec2(800.0, 40.0), egui::Sense::click());
+        GrafiaCanvasWidget::new(&mut st_clip, &theme).show(ui);
+    });
+    out_clip.textures_delta.clear();
+    let after_nodes: usize = st_clip.contours.iter().map(|c| c.len()).sum();
+    assert_eq!(after_nodes, init_nodes);
 }

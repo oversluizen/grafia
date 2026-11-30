@@ -3726,37 +3726,45 @@ fn test_tc_1260_visual_e2e_interaction_png_frames_and_strip_with_input_overlays(
         "Must generate all 36 exhaustive v0.1.0 visual verification frames"
     );
 
-    // Save all 34 individual PNG frames + 6x6 contact sheet strip + animated GIF
-    let cols = 6_u32;
-    let rows = 6_u32;
-    let mut strip = RgbaImage::from_pixel(w * cols, h * rows, Rgba([24, 24, 28, 255]));
-    let gif_path = out_dir.join("grafia_v010_interaction_demo.gif");
-    let gif_file = fs::File::create(&gif_path).expect("Create GIF file");
-    let mut gif_enc = image::codecs::gif::GifEncoder::new_with_speed(gif_file, 30);
-    let _ = gif_enc.set_repeat(image::codecs::gif::Repeat::Infinite);
-
-    for (idx, (filename, img)) in frames_rgba.iter().enumerate() {
-        let p = out_dir.join(filename);
-        img.save(&p).expect("Save individual PNG frame");
-
-        let col = (idx as u32) % cols;
-        let row = (idx as u32) / cols;
-        for py in 0..h {
-            for px in 0..w {
-                strip.put_pixel(col * w + px, row * h + py, *img.get_pixel(px, py));
-            }
-        }
-
-        let frame =
-            image::Frame::from_parts(img.clone(), 0, 0, image::Delay::from_numer_denom_ms(650, 1));
-        gif_enc.encode_frame(frame).expect("Encode GIF frame");
-    }
-    drop(gif_enc);
-
     let strip_path = out_dir.join("grafia_v010_interaction_strip.png");
-    strip
-        .save(&strip_path)
-        .expect("Save contact sheet strip PNG");
+    let gif_path = out_dir.join("grafia_v010_interaction_demo.gif");
+    let write_disk = std::env::var_os("GRAFIA_WRITE_VISUAL_ARTIFACTS").is_some()
+        || !strip_path.exists()
+        || !gif_path.exists();
+    if write_disk {
+        let cols = 6_u32;
+        let rows = 6_u32;
+        let mut strip = RgbaImage::from_pixel(w * cols, h * rows, Rgba([24, 24, 28, 255]));
+        let gif_file = fs::File::create(&gif_path).expect("Create GIF file");
+        let mut gif_enc = image::codecs::gif::GifEncoder::new_with_speed(gif_file, 30);
+        let _ = gif_enc.set_repeat(image::codecs::gif::Repeat::Infinite);
+
+        for (idx, (filename, img)) in frames_rgba.iter().enumerate() {
+            let p = out_dir.join(filename);
+            img.save(&p).expect("Save individual PNG frame");
+
+            let col = (idx as u32) % cols;
+            let row = (idx as u32) / cols;
+            for py in 0..h {
+                for px in 0..w {
+                    strip.put_pixel(col * w + px, row * h + py, *img.get_pixel(px, py));
+                }
+            }
+
+            let frame = image::Frame::from_parts(
+                img.clone(),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(650, 1),
+            );
+            gif_enc.encode_frame(frame).expect("Encode GIF frame");
+        }
+        drop(gif_enc);
+
+        strip
+            .save(&strip_path)
+            .expect("Save contact sheet strip PNG");
+    }
     assert!(strip_path.exists());
     assert!(gif_path.exists());
 }

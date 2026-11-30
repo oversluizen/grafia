@@ -26,7 +26,6 @@ use grafia::tokens::{
     MIN_VIEWPORT_ZOOM,
 };
 use kurbo::{BezPath, Point};
-use std::panic::catch_unwind;
 
 /// Helper to count pixels in a Pixmap matching a target RGBA color within a per-channel tolerance.
 fn count_matching_pixels(pixmap: &tiny_skia::Pixmap, target: [u8; 4], tolerance: u8) -> usize {
@@ -333,13 +332,10 @@ fn test_degenerate_pixmap_dimensions_1x1_and_0x0() {
     assert_eq!(pixmap_1x1.width(), 1);
     assert_eq!(pixmap_1x1.height(), 1);
 
-    // 0x0 pixmap: tiny-skia requires width > 0 and height > 0.
-    // Verify that catch_unwind detects the expected panic without crashing the test runner.
-    let panic_result = catch_unwind(|| rasterize_canvas_subregion(&state, &theme, 0, 0));
-    assert!(
-        panic_result.is_err(),
-        "0x0 pixmap allocation is caught via catch_unwind"
-    );
+    // 0x0 pixmap: alloc_pixmap_or_1x1 safely clamps degenerate 0x0 requests to 1x1 without panicking.
+    let pixmap_0x0 = rasterize_canvas_subregion(&state, &theme, 0, 0);
+    assert_eq!(pixmap_0x0.width(), 1);
+    assert_eq!(pixmap_0x0.height(), 1);
 }
 
 // ============================================================================

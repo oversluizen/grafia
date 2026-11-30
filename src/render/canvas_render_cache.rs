@@ -52,20 +52,19 @@ thread_local! {
 fn hash_nodes_slice(h: &mut DefaultHasher, nodes: &[Node], closed: bool) {
     (closed, nodes.len()).hash(h);
     for n in nodes {
-        (
-            n.id.0,
-            n.point.x.0.to_bits(),
-            n.point.y.0.to_bits(),
-            format!("{:?}", n.node_type),
-        )
-            .hash(h);
+        let nt_key: (u8, u64, u64) = match n.node_type {
+            crate::core::NodeType::Corner => (0, 0, 0),
+            crate::core::NodeType::Smooth => (1, 0, 0),
+            crate::core::NodeType::OffCurve => (2, 0, 0),
+            crate::core::NodeType::HobbyStar {
+                tension_in,
+                tension_out,
+                ..
+            } => (3, tension_in.to_bits(), tension_out.to_bits()),
+            crate::core::NodeType::EulerSpiro { .. } => (4, 0, 0),
+        };
+        (n.id.0, n.point.x.0.to_bits(), n.point.y.0.to_bits(), nt_key).hash(h);
     }
-}
-
-fn nodes_slice_fingerprint(nodes: &[Node], closed: bool) -> u64 {
-    let mut h = DefaultHasher::new();
-    hash_nodes_slice(&mut h, nodes, closed);
-    h.finish()
 }
 
 fn contours_fingerprint(contours: &[GlyphContour]) -> u64 {
@@ -143,12 +142,17 @@ pub fn get_or_upload_background_texture(
         if cache.bg_textures.len() >= MAX_CACHED_TEXTURES {
             let _ = cache.bg_textures.pop_first();
         }
-        let [cx, cy, cw, ch] = crop_rect;
+        let [raw_cx, raw_cy, raw_cw, raw_ch] = crop_rect;
+        let (cx, cy) = (raw_cx.min(img.width_px), raw_cy.min(img.height_px));
+        let cw = raw_cw.min(img.width_px.saturating_sub(cx)).max(1);
+        let ch = raw_ch.min(img.height_px.saturating_sub(cy)).max(1);
         let mut cropped_rgba = Vec::with_capacity((cw as usize) * (ch as usize) * 4);
         for row in cy..(cy + ch) {
             for col in cx..(cx + cw) {
-                let base = ((row * img.width_px + col) as usize) * 4;
-                cropped_rgba.extend_from_slice(&img.rgba_pixels[base..base + 4]);
+                let base =
+                    ((row as usize) * (img.width_px as usize) + (col as usize)).saturating_mul(4);
+                let px = img.rgba_pixels.get(base..base + 4).unwrap_or(&[0, 0, 0, 0]);
+                cropped_rgba.extend_from_slice(px);
             }
         }
         let color_img =
@@ -224,7 +228,9 @@ pub fn cached_shape_builder_regions(state: &GrafiaCanvasState) -> Vec<ShapeBuild
 /// spline solver on unchanged contours.
 #[must_use]
 pub fn cached_contour_bezpath(nodes: &[Node], closed: bool) -> BezPath {
-    let key = nodes_slice_fingerprint(nodes, closed);
+    let mut h = DefaultHasher::new();
+    hash_nodes_slice(&mut h, nodes, closed);
+    let key = h.finish();
     RENDER_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
         if let Some(existing) = cache.bezpath_entries.get(&key) {
@@ -241,10 +247,7 @@ pub fn cached_contour_bezpath(nodes: &[Node], closed: bool) -> BezPath {
 
 /// Accesses the shared thread-local `PreviewStripCache` instance for bottom preview strip caching.
 pub fn with_preview_strip_cache<R>(f: impl FnOnce(&mut PreviewStripCache) -> R) -> R {
-    RENDER_CACHE.with(|cell| {
-        let mut cache = cell.borrow_mut();
-        f(&mut cache.preview_strip_cache)
-    })
+    RENDER_CACHE.with(|cell| f(&mut cell.borrow_mut().preview_strip_cache))
 }
 
 fn hash_stops(h: &mut DefaultHasher, stops: &[GradientStop], spread: Option<GradientSpread>) {

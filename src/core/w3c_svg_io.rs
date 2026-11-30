@@ -12,8 +12,8 @@ use crate::core::glyph_model::{ContourId, GlyphContour};
 use crate::core::icon_studio::SymbolLayerTag;
 use crate::core::kinetic_svg_io::{export_group_tag_attrs, parse_group_symbol_tag};
 use crate::core::math_consts::{
-    ICON_STUDIO_MAX_COORD_ABS_UPM, MAX_SVG_GROUP_DEPTH, MAX_SVG_SUBLAYERS,
-    SVG_CLOSE_COINCIDENT_EPS, SVG_DEFAULT_FILL_RGBA, SVG_QUAD_TO_CUBIC_RATIO,
+    ICON_STUDIO_MAX_COORD_ABS_UPM, MAX_SVG_CONTOUR_NODES, MAX_SVG_GROUP_DEPTH, MAX_SVG_SUBLAYERS,
+    MAX_SVG_TOTAL_NODES, SVG_CLOSE_COINCIDENT_EPS, SVG_DEFAULT_FILL_RGBA, SVG_QUAD_TO_CUBIC_RATIO,
     SVG_SHAPE_TO_PATH_TOL, SVG_VIEWBOX_SIZE_UPM,
 };
 use crate::core::w3c_svg_defs::{
@@ -127,6 +127,9 @@ fn bezpath_to_contours(
                 closed = true;
                 flush_subpath_contour(&mut nodes, &mut closed, next_cid, &mut out);
             }
+        }
+        if nodes.len() > MAX_SVG_CONTOUR_NODES || (*next_nid as usize) > MAX_SVG_TOTAL_NODES {
+            return Vec::new();
         }
     }
     flush_subpath_contour(&mut nodes, &mut closed, next_cid, &mut out);

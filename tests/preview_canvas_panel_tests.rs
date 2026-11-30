@@ -366,3 +366,51 @@ fn test_shape_thumbnail_concave_glyph_n_uses_lyon_nonzero_fill_without_convex_fa
         }
     }
 }
+
+#[test]
+fn test_shape_locator_mask_role_visibility_and_open_contour_stroked_focus() {
+    let mut state = GrafiaCanvasState::init_glyph_a();
+    let size = vec2(24.0, 16.0);
+    let style = ShapeLocatorStyle::default();
+
+    // 1. Mask role uses mask_color
+    state.glyph.contours[1].role = grafia::core::ShapeBooleanRole::Mask;
+    let renderer = ShapeLocatorRenderer::new(&state.glyph, style.clone());
+    let (_, focus_mesh) = renderer.render_locator(state.glyph.contours[1].id, size);
+    assert!(!focus_mesh.vertices.is_empty());
+    assert!(focus_mesh
+        .vertices
+        .iter()
+        .all(|v| v.color == style.mask_color));
+
+    // 2. Hidden contour produces empty focus mesh
+    state.glyph.contours[0].visible = false;
+    let renderer_hidden = ShapeLocatorRenderer::new(&state.glyph, style.clone());
+    let (_, focus_hidden) = renderer_hidden.render_locator(state.glyph.contours[0].id, size);
+    assert!(focus_hidden.vertices.is_empty());
+
+    // 3. 2-node open line contour renders stroked focus mesh and empty context mesh
+    let mut line_glyph = grafia::core::Glyph::new("line", 1000);
+    let mut line_contour = grafia::core::GlyphContour::new(
+        grafia::core::ContourId(0),
+        vec![
+            grafia::core::Node::new(
+                grafia::core::NodeId(1),
+                100.0,
+                100.0,
+                grafia::core::NodeType::Corner,
+            ),
+            grafia::core::Node::new(
+                grafia::core::NodeId(2),
+                400.0,
+                400.0,
+                grafia::core::NodeType::Corner,
+            ),
+        ],
+    );
+    line_contour.closed = false;
+    line_glyph.contours.push(line_contour);
+    let line_renderer = ShapeLocatorRenderer::new(&line_glyph, style);
+    let (line_ctx, line_focus) = line_renderer.render_locator(grafia::core::ContourId(0), size);
+    assert!(line_ctx.is_empty() && !line_focus.vertices.is_empty());
+}

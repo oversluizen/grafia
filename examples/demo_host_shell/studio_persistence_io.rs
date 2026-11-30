@@ -56,8 +56,7 @@ fn canonical_payload_checksum(p: &StudioProjectPayload) -> u64 {
     feed(p.text_buffer.as_bytes());
     for (k, g) in &p.glyph_library {
         feed(k.as_bytes());
-        feed(&((g.width * 1000.0).round() as i64).to_le_bytes());
-        feed(&((g.height * 1000.0).round() as i64).to_le_bytes());
+        feed(&(((g.width * 1000.0).round() as i64) ^ ((g.height * 1000.0).round() as i64)).to_le_bytes());
         for c in &g.contours {
             feed(&[u8::from(c.closed), u8::from(c.visible)]);
             for n in &c.nodes {
@@ -93,10 +92,22 @@ fn canonical_payload_checksum(p: &StudioProjectPayload) -> u64 {
 }
 
 #[rustfmt::skip]
+fn is_node_slice_finite(nodes: &[grafia::core::Node]) -> bool {
+    nodes.len() <= 4096 && nodes.iter().all(|n| n.point.x.0.is_finite() && n.point.y.0.is_finite() && n.point.x.0.abs() <= 100_000.0 && n.point.y.0.abs() <= 100_000.0)
+}
+
+#[rustfmt::skip]
 fn is_glyph_geometry_finite(g: &Glyph) -> bool {
     g.width.is_finite() && g.height.is_finite() && (0.0..=100_000.0).contains(&g.width) && (0.0..=100_000.0).contains(&g.height)
-        && g.contours.len() <= 512 && g.contours.iter().all(|c| c.nodes.len() <= 4096)
-        && g.contours.iter().flat_map(|c| &c.nodes).all(|n| n.point.x.0.is_finite() && n.point.y.0.is_finite() && n.point.x.0.abs() <= 100_000.0 && n.point.y.0.abs() <= 100_000.0)
+        && g.contours.len() <= 512 && g.contours.iter().all(|c| is_node_slice_finite(&c.nodes))
+}
+
+#[rustfmt::skip]
+fn is_bundle_geometry_finite(b: &IconStudioLayerBundle) -> bool {
+    b.color_sublayers.len() <= 256 && b.color_sublayers.iter().all(|s| s.opacity.is_finite() && s.contours.len() <= 512 && s.contours.iter().all(|c| is_node_slice_finite(&c.nodes)))
+        && b.contour_strokes.values().all(|st| st.width.is_finite() && st.height.is_finite()) && b.smart_corners.iter().all(|sc| sc.radius_upm.is_finite() && sc.radius_upm.abs() <= 100_000.0)
+        && b.variable_width_strokes.iter().flat_map(|vs| &vs.samples).all(|s| s.arc_ratio_t.is_finite() && s.width_left_upm.is_finite() && s.width_right_upm.is_finite())
+        && b.companion_master_layers.iter().flat_map(|m| &m.contours).all(|c| is_node_slice_finite(c))
 }
 
 #[rustfmt::skip]
@@ -160,7 +171,7 @@ impl MockFontHost {
         if raw_json.is_empty() || raw_json.len() > MAX_ARCHIVE_JSON_BYTES { return Err("Archive size out of bounds"); }
         let arch: StudioProjectArchive = serde_json::from_str(raw_json).map_err(|_| "Invalid outer archive JSON")?;
         if arch.schema_version != STUDIO_ARCHIVE_SCHEMA_VERSION { return Err("Unsupported schema_version"); }
-        if arch.payload.glyph_library.is_empty() || !arch.payload.glyph_library.values().all(is_glyph_geometry_finite) { return Err("Archive contains invalid geometry"); }
+        if arch.payload.glyph_library.is_empty() || !arch.payload.glyph_library.values().all(is_glyph_geometry_finite) || !arch.payload.icon_layer_bundles.values().all(is_bundle_geometry_finite) { return Err("Archive contains invalid geometry"); }
         if canonical_payload_checksum(&arch.payload) != arch.fnv1a_checksum { return Err("FNV-1a checksum mismatch"); }
         let (count, payload) = (arch.payload.glyph_library.len(), arch.payload);
         (self.glyph_library, self.icon_layer_bundles) = (payload.glyph_library, payload.icon_layer_bundles);
@@ -202,7 +213,6 @@ impl MockFontHost {
         if ok {
             self.last_synced_generation = 0;
             self.sync_active_glyph_to_library(state);
-            self.push_log(format!("M5.2: W3C SVG geïmporteerd in '{}' ({} lagen)", state.glyph.name, state.color_sublayers.len()));
         }
         ok
     }
@@ -214,9 +224,7 @@ impl MockFontHost {
         self.last_autosaved_generation = gen;
         let _json = self.serialize_project_archive_json(state);
         #[cfg(target_arch = "wasm32")]
-        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            let _ = storage.set_item(LOCAL_STORAGE_KEY, &_json);
-        }
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) { let _ = storage.set_item(LOCAL_STORAGE_KEY, &_json); }
         self.autosave_revision_count += 1;
         true
     }
@@ -225,11 +233,8 @@ impl MockFontHost {
     pub fn reset_to_factory_studio_project(&mut self, state: &mut GrafiaCanvasState, theme: &mut GrafiaTheme) {
         self.glyph_library = Self::build_default_glyph_library();
         self.icon_layer_bundles.clear();
-        self.kerning_pairs.clear();
         self.thumbnail_cache.clear();
-        for ((l, r), v) in [("A", "O", -35), ("O", "A", -35), ("A", "S", -20), ("A", "V", -70), ("V", "A", -70)].map(|(l, r, v)| ((l, r), v)) {
-            self.kerning_pairs.insert((l.to_owned(), r.to_owned()), v);
-        }
+        self.kerning_pairs = [("A", "O", -35), ("O", "A", -35), ("A", "S", -20), ("A", "V", -70), ("V", "A", -70)].into_iter().map(|(l, r, v)| ((l.to_owned(), r.to_owned()), v)).collect();
         self.text_buffer = "AOVA".to_owned();
         self.populate_extended_studio_catalog();
         self.open_tabs = vec![StudioCanvasTab::glyph("A"), StudioCanvasTab::glyph("O"), StudioCanvasTab::word_stream("AOVA"), StudioCanvasTab::glyph("wifi.signal"), StudioCanvasTab::glyph("mic.slash")];
@@ -238,7 +243,6 @@ impl MockFontHost {
         (self.active_tab_index, self.show_font_grid_view) = (0, false);
         self.load_tab_onto_canvas(0, state, theme);
         self.last_autosaved_generation = state.content_generation();
-        self.push_log("M5.3: Standaard Studio Project hersteld (44+ items & kerning)");
     }
 
     #[rustfmt::skip]
@@ -256,7 +260,6 @@ impl MockFontHost {
         out.push_str("</svg>\n");
         self.last_exported_bundle_svg = out.clone();
         self.record_download_artifact("studio-symbol-pack.svg", "image/svg+xml", &out);
-        self.push_log(format!("M5.4: Volledige SVG-Symbol-Bundle geëxporteerd ({} symbolen)", self.glyph_library.len()));
         out
     }
 
@@ -269,11 +272,7 @@ impl MockFontHost {
         let (wl, wr) = ((base_w - tilt_asym).clamp(4.0, 96.0), (base_w + tilt_asym).clamp(4.0, 96.0));
         state.set_variable_width_stroke(VariableWidthStrokeSpec {
             contour_id: cid, cap_style: LineCapStyle::Round,
-            samples: vec![
-                WidthNodeSample { arc_ratio_t: 0.0, width_left_upm: wl * 0.7, width_right_upm: wr * 0.7 },
-                WidthNodeSample { arc_ratio_t: 0.5, width_left_upm: wl, width_right_upm: wr },
-                WidthNodeSample { arc_ratio_t: 1.0, width_left_upm: wl * 0.6, width_right_upm: wr * 0.6 },
-            ],
+            samples: [0.0, 0.5, 1.0].map(|t| WidthNodeSample { arc_ratio_t: t, width_left_upm: wl * if (t - 0.5_f64).abs() < 0.1 { 1.0 } else { 0.65 }, width_right_upm: wr * if (t - 0.5_f64).abs() < 0.1 { 1.0 } else { 0.65 } }).to_vec(),
         });
         state.drag_transients.touch_state.last_touch_event_time_sec = sample.timestamp_sec.max(0.0);
         Some((wl, wr))

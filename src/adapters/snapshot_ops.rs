@@ -268,10 +268,6 @@ impl GrafiaCanvasState {
         } else {
             self.paths = snap.paths.to_vec();
         }
-        self.color_sublayers = snap.hinting.color_sublayers.clone();
-        self.drag_transients.selected_color_sublayer = snap.hinting.selected_color_sublayer;
-        self.drag_transients.selected_gradient_stop = snap.hinting.selected_gradient_stop;
-        self.icon_studio = snap.hinting.icon_studio.clone();
         self.guides = snap.guides.clone();
         self.global_guides = snap.global_guides.clone();
         self.selected_guide = snap.selected_guide;

@@ -97,7 +97,8 @@ fn build_synthetic_o_image(width: u32, height: u32, shadowed: bool) -> CanvasBac
 }
 
 fn solve_homography_8x8_test(src: [(f64, f64); 4], dst: [(f64, f64); 4]) -> [f64; 9] {
-    let mut m = [[0.0_f64; 9]; 8];
+    let row_zero = [0.0_f64; 9];
+    let mut m = [row_zero; 8];
     for i in 0..4 {
         let (x, y) = src[i];
         let (u, v) = dst[i];

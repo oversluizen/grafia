@@ -59,9 +59,19 @@ fn rasterize_contours_coverage_mask(
     vp: &ViewportTransform,
     width: u32,
     height: u32,
-) -> Option<Vec<u8>> {
-    let mut mask_pix = Pixmap::new(width.max(1), height.max(1))?;
+) -> Option<(Vec<u8>, [u32; 4])> {
+    let (w, h) = (width.max(1), height.max(1));
+    let mut mask_pix = Pixmap::new(w, h)?;
     let path = build_contours_ts_path(contours, vp)?;
+    let b = path.bounds();
+    let pad = 2.0_f32;
+    let x0 = ((b.left() - pad).floor().max(0.0) as u32).min(w);
+    let y0 = ((b.top() - pad).floor().max(0.0) as u32).min(h);
+    let x1 = ((b.right() + pad).ceil().max(0.0) as u32).min(w);
+    let y1 = ((b.bottom() + pad).ceil().max(0.0) as u32).min(h);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
     let mut paint = Paint::default();
     paint.set_color_rgba8(255, 255, 255, 255);
     paint.anti_alias = true;
@@ -84,15 +94,14 @@ fn rasterize_contours_coverage_mask(
         };
         mask_pix.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
     }
-    Some(
-        mask_pix
-            .data()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|px| px[3])
-            .collect(),
-    )
+    let alpha_buf = mask_pix
+        .data()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|px| px[3])
+        .collect();
+    Some((alpha_buf, [x0, y0, x1, y1]))
 }
 
 /// Rasterizes `sublayers` into an unmultiplied RGBA buffer of size `width * height * 4`.
@@ -112,7 +121,7 @@ pub fn rasterize_color_sublayers_rgba(
         if !sub.visible || sub.contours.is_empty() {
             continue;
         }
-        let Some(cov) = rasterize_contours_coverage_mask(&sub.contours, vp, w, h) else {
+        let Some((cov, bbox)) = rasterize_contours_coverage_mask(&sub.contours, vp, w, h) else {
             continue;
         };
         if matches!(sub.paint, ColorLayerPaint::ClippingMask) {
@@ -125,7 +134,7 @@ pub fn rasterize_color_sublayers_rgba(
             }
             continue;
         }
-        composite_sublayer_into_rgba(&mut out, &cov, clip_mask.as_deref(), sub, vp, w, h);
+        composite_sublayer_into_rgba(&mut out, &cov, clip_mask.as_deref(), sub, vp, w, bbox);
     }
     out
 }
@@ -137,8 +146,9 @@ fn composite_sublayer_into_rgba(
     sub: &CanvasColorSublayer,
     vp: &ViewportTransform,
     w: u32,
-    h: u32,
+    bbox: [u32; 4],
 ) {
+    let [x0, y0, x1, y1] = bbox;
     let op = if sub.opacity.is_finite() {
         f64::from(sub.opacity.clamp(0.0, 1.0))
     } else {
@@ -149,30 +159,37 @@ fn composite_sublayer_into_rgba(
         if base_a <= 0.0 {
             return;
         }
-        for (p_idx, &raw_cov) in cov.iter().enumerate() {
-            if raw_cov == 0 {
-                continue;
+        for py in y0..y1 {
+            let row_off = (py * w) as usize;
+            for px in x0..x1 {
+                let p_idx = row_off + (px as usize);
+                let raw_cov = cov[p_idx];
+                if raw_cov == 0 {
+                    continue;
+                }
+                let clip_a = clip_mask.map_or(255_u8, |cm| cm[p_idx]);
+                if clip_a == 0 {
+                    continue;
+                }
+                let eff_cov =
+                    (f64::from(raw_cov) * f64::from(clip_a)) / (BYTE_MAX_F64 * BYTE_MAX_F64);
+                let sa = (base_a * eff_cov).round().clamp(0.0, BYTE_MAX_F64) as u8;
+                if sa == 0 {
+                    continue;
+                }
+                let base = p_idx * 4;
+                let dst = [out[base], out[base + 1], out[base + 2], out[base + 3]];
+                let blended = porter_duff_src_over([rgba[0], rgba[1], rgba[2], sa], dst);
+                out[base..base + 4].copy_from_slice(&blended);
             }
-            let clip_a = clip_mask.map_or(255_u8, |cm| cm[p_idx]);
-            if clip_a == 0 {
-                continue;
-            }
-            let eff_cov = (f64::from(raw_cov) * f64::from(clip_a)) / (BYTE_MAX_F64 * BYTE_MAX_F64);
-            let sa = (base_a * eff_cov).round().clamp(0.0, BYTE_MAX_F64) as u8;
-            if sa == 0 {
-                continue;
-            }
-            let base = p_idx * 4;
-            let dst = [out[base], out[base + 1], out[base + 2], out[base + 3]];
-            let blended = porter_duff_src_over([rgba[0], rgba[1], rgba[2], sa], dst);
-            out[base..base + 4].copy_from_slice(&blended);
         }
         return;
     }
-    for py in 0..h {
+    for py in y0..y1 {
         let sy = (py as f32) + 0.5;
-        for px in 0..w {
-            let p_idx = (py * w + px) as usize;
+        let row_off = (py * w) as usize;
+        for px in x0..x1 {
+            let p_idx = row_off + (px as usize);
             let raw_cov = cov[p_idx];
             if raw_cov == 0 {
                 continue;
@@ -328,7 +345,7 @@ pub fn render_colored_thumbnail(
     } else {
         state.evaluate_active_filled_preview_contours()
     };
-    if let Some(cov) = rasterize_contours_coverage_mask(&eval_contours, &vp, w, h) {
+    if let Some((cov, _)) = rasterize_contours_coverage_mask(&eval_contours, &vp, w, h) {
         let fg = theme.preview_canvas.fill_color32().to_srgba_unmultiplied();
         for (dst, &m) in out.as_chunks_mut::<4>().0.iter_mut().zip(cov.iter()) {
             if m > 0 {

@@ -265,9 +265,7 @@ impl GrafiaCanvasState {
         }
         if let Some(sel_sub) = self.drag_transients.selected_color_sublayer {
             if sel_sub >= self.color_sublayers.len() {
-                return Err(format!(
-                    "Invariant violated: selected_color_sublayer ({sel_sub}) >= color_sublayers.len()"
-                ));
+                return Err("Invariant violated: selected_color_sublayer out of bounds".into());
             }
         }
         if let Some((sub_idx, stop_idx)) = self.drag_transients.selected_gradient_stop {
@@ -277,24 +275,28 @@ impl GrafiaCanvasState {
                 .and_then(|s| crate::core::gradient_stops_slice(&s.paint))
                 .is_some_and(|stops| stop_idx < stops.len());
             if !valid {
-                return Err(format!(
-                    "Invariant violated: selected_gradient_stop ({sub_idx}, {stop_idx}) out of bounds"
-                ));
+                return Err("Invariant violated: selected_gradient_stop out of bounds".into());
             }
         }
         if let Some(drag) = self.drag_transients.active_gradient_drag {
             if drag.sublayer_index >= self.color_sublayers.len() {
-                return Err(format!(
-                    "Invariant violated: active_gradient_drag.sublayer_index ({}) >= color_sublayers.len()",
-                    drag.sublayer_index
-                ));
+                return Err("Invariant violated: active_gradient_drag out of bounds".into());
             }
         }
-        if let Some(ref frame) = self.custom_reference_frame {
-            for r in &frame.keyline_circles_radii_upm {
-                if !r.is_finite() {
-                    return Err("Invariant violated: non-finite keyline circle radius".into());
-                }
+        if self
+            .custom_reference_frame
+            .as_ref()
+            .is_some_and(|f| !f.keyline_circles_radii_upm.iter().all(|r| r.is_finite()))
+        {
+            return Err("Invariant violated: non-finite keyline circle radius".into());
+        }
+        if let Some(ref bg) = self.background_image {
+            if bg.rgba_pixels.len()
+                < (bg.width_px as usize)
+                    .saturating_mul(bg.height_px as usize)
+                    .saturating_mul(4)
+            {
+                return Err("Invariant violated: background_image rgba_pixels truncated".into());
             }
         }
         Ok(())

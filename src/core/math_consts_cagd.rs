@@ -255,3 +255,6 @@ pub const FEATHER_SKIRT_WIDTH_DP: f32 = 0.65;
 pub const FEATHER_MITER_MIN_COS: f32 = 0.75;
 pub const MAX_SVG_GROUP_DEPTH: usize = 32;
 pub const MAX_SVG_SUBLAYERS: usize = 256;
+pub const MAX_SVG_CONTOUR_NODES: usize = 4096;
+pub const MAX_SVG_TOTAL_NODES: usize = 16_384;
+pub const MAX_UNDO_HISTORY_LEN: usize = 256;

@@ -378,6 +378,9 @@ impl CommandHistory {
         if after.hinting == before.hinting {
             after.hinting = Arc::clone(&before.hinting);
         }
+        if self.undo_stack.len() >= crate::core::math_consts::MAX_UNDO_HISTORY_LEN {
+            self.undo_stack.remove(0);
+        }
         self.undo_stack.push(HistoryTransaction {
             label,
             before,
@@ -392,23 +395,19 @@ impl CommandHistory {
     }
 
     pub fn undo(&mut self, current: &mut GlyphSnapshot) -> bool {
-        if let Some(tx) = self.undo_stack.pop() {
+        self.undo_stack.pop().is_some_and(|tx| {
             *current = tx.before.clone();
             self.redo_stack.push(tx);
             true
-        } else {
-            false
-        }
+        })
     }
 
     pub fn redo(&mut self, current: &mut GlyphSnapshot) -> bool {
-        if let Some(tx) = self.redo_stack.pop() {
+        self.redo_stack.pop().is_some_and(|tx| {
             *current = tx.after.clone();
             self.undo_stack.push(tx);
             true
-        } else {
-            false
-        }
+        })
     }
 
     #[must_use]
