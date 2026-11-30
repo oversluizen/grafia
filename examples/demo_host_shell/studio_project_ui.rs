@@ -46,7 +46,7 @@ impl FontGridFilter {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StudioCanvasTab {
     pub title: String,
     pub glyph_key: String,
@@ -122,17 +122,18 @@ fn paint_glyph_vector_thumbnail(ui: &mut Ui, card_rect: Rect, g: &Glyph, is_icon
     let (cx_upm, cy_upm, center) = (0.5 * (min_x + max_x), 0.5 * (min_y + max_y), preview_r.center());
     let to_scr = |x: f64, y: f64| -> Pos2 { pos2(center.x + ((x - cx_upm) * scale) as f32, center.y - ((y - cy_upm) * scale) as f32) };
     let stroke_col = if active { Color32::from_rgb(0, 102, 204) } else if is_icon { Color32::from_rgb(52, 116, 178) } else { tm.label() };
+    let mut pts = Vec::with_capacity(64);
     for c in g.contours.iter().filter(|c| c.nodes.len() >= 2) {
+        pts.clear();
         let bez = contour_to_bezpath_with_splines(&c.nodes, c.closed, 0.0, &[]);
-        let mut pts = Vec::new();
         kurbo::flatten(bez.iter(), THUMB_FLATTEN_TOL, |el| {
             if let PathEl::MoveTo(p) | PathEl::LineTo(p) = el { pts.push(to_scr(p.x, p.y)); }
         });
         if pts.len() >= 2 {
             if c.closed && pts.len() >= 3 {
-                painter.add(Shape::closed_line(pts, Stroke::new(1.85, stroke_col)));
+                painter.add(Shape::closed_line(pts.clone(), Stroke::new(1.85, stroke_col)));
             } else {
-                painter.add(Shape::line(pts, Stroke::new(2.25, stroke_col)));
+                painter.add(Shape::line(pts.clone(), Stroke::new(2.25, stroke_col)));
             }
         }
     }
@@ -193,14 +194,20 @@ impl MockFontHost {
         key
     }
 
+    #[rustfmt::skip]
     pub fn export_active_to_svg_buffer(&mut self, state: &GrafiaCanvasState) -> String {
-        let svg = state.export_kinetic_symbol_to_svg();
+        let svg = if state.color_sublayers.is_empty() && !state.glyph.contours.is_empty() {
+            let fallback = [grafia::core::CanvasColorSublayer {
+                id: 1, name: state.glyph.name.clone(), contours: state.glyph.contours.clone(),
+                paint: grafia::core::ColorLayerPaint::Solid { rgba: [32, 36, 44, 255] },
+                opacity: 1.0, visible: true, locked: false,
+            }];
+            grafia::core::export_w3c_icon_svg(&fallback, &state.icon_studio.symbol_layer_tags, &state.contour_strokes)
+        } else {
+            state.export_kinetic_symbol_to_svg()
+        };
         self.last_exported_svg = svg.clone();
-        self.push_log(format!(
-            "StudioProject: '{}' geëxporteerd naar W3C SVG ({} bytes)",
-            state.glyph.name,
-            svg.len()
-        ));
+        self.push_log(format!("StudioProject: '{}' geëxporteerd naar W3C SVG ({} bytes)", state.glyph.name, svg.len()));
         svg
     }
 
@@ -239,6 +246,9 @@ impl MockFontHost {
                 if ui.button(MacSymbol::Plus.as_str()).on_hover_text("Nieuwe Letter of Nieuw 800×800 Icoon toevoegen").clicked() {
                     let _ = self.create_new_glyph_or_icon(self.studio_mode == StudioWorkspaceMode::IconStudio, state, theme);
                 }
+                ui.menu_button("\u{f77e} Project I/O", |p_ui| {
+                    self.render_project_io_controls(p_ui, state, theme, &tm);
+                }).response.on_hover_text("M5.1–M5.4: .grafia.json Project Opslaan/Openen, Volledige SVG-Pack Bundel & Auto-Save");
             });
         });
     }

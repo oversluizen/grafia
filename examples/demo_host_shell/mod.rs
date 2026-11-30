@@ -17,6 +17,7 @@ pub mod mobile_thumb_hud;
 pub mod presets;
 pub mod sonoma_top_bar;
 pub mod spline_and_trace_presets;
+pub mod studio_persistence_io;
 pub mod studio_project_ui;
 pub mod studio_robustness;
 pub mod toolbar_specs;
@@ -82,6 +83,10 @@ pub struct MockFontHost {
     pub master_weight_axis: f64,
     pub trace_threshold_u8: u8,
     pub trace_tolerance_upm: f64,
+    pub last_project_json: String,
+    pub last_exported_bundle_svg: String,
+    pub last_autosaved_generation: u64,
+    pub autosave_revision_count: u64,
 }
 
 impl Default for MockFontHost {
@@ -156,6 +161,10 @@ impl MockFontHost {
             master_weight_axis: 400.0,
             trace_threshold_u8: 128,
             trace_tolerance_upm: 4.0,
+            last_project_json: String::new(),
+            last_exported_bundle_svg: String::new(),
+            last_autosaved_generation: 0,
+            autosave_revision_count: 0,
         };
         host.populate_extended_studio_catalog();
         host.push_log(
@@ -231,54 +240,28 @@ impl MockFontHost {
     }
 
     #[must_use]
+    #[rustfmt::skip]
     pub fn default_anchors_for(&self, glyph_name: &str, width: f64) -> Vec<CanvasAnchor> {
         let cx = (width * 0.5).round();
-        let anchor = |id, name: &str, x, y, selected| CanvasAnchor {
-            id: AnchorId(id),
-            name: name.into(),
-            position: FontPoint::new(x, y),
-            selected,
-        };
+        let anchor = |id, name: &str, x, y, selected| CanvasAnchor { id: AnchorId(id), name: name.into(), position: FontPoint::new(x, y), selected };
         if glyph_name == "cedillacomb" {
-            return vec![
-                anchor(1, "_bottom", 0.0, 0.0, true),
-                anchor(2, "bottom", 0.0, -140.0, false),
-            ];
+            return vec![anchor(1, "_bottom", 0.0, 0.0, true), anchor(2, "bottom", 0.0, -140.0, false)];
         }
         if glyph_name.ends_with("comb") {
-            return vec![
-                anchor(1, "_top", 0.0, 500.0, true),
-                anchor(2, "top", 0.0, 680.0, false),
-            ];
+            return vec![anchor(1, "_top", 0.0, 500.0, true), anchor(2, "top", 0.0, 680.0, false)];
         }
-        let is_lower = glyph_name.chars().next().is_some_and(char::is_lowercase);
-        let top_y = if is_lower { 500.0 } else { 700.0 };
-        vec![
-            anchor(1, "top", cx, top_y, true),
-            anchor(2, "bottom", cx, 0.0, false),
-            anchor(3, "ogonek", (width - 90.0).max(cx), 0.0, false),
-        ]
+        let top_y = if glyph_name.chars().next().is_some_and(char::is_lowercase) { 500.0 } else { 700.0 };
+        vec![anchor(1, "top", cx, top_y, true), anchor(2, "bottom", cx, 0.0, false), anchor(3, "ogonek", (width - 90.0).max(cx), 0.0, false)]
     }
 
     #[must_use]
+    #[rustfmt::skip]
     pub fn default_ghost_marks(&self) -> Vec<GhostMarkPath> {
-        let get = |k: &str| {
-            self.glyph_library
-                .get(k)
-                .map_or_else(Vec::new, |g| g.contours.clone())
-        };
-        [
-            ("top", "acutecomb"),
-            ("top", "dieresiscomb"),
-            ("bottom", "cedillacomb"),
-            ("ogonek", "cedillacomb"),
-        ]
-        .into_iter()
-        .map(|(anchor_name, key)| GhostMarkPath {
-            anchor_name: anchor_name.into(),
-            contours: get(key),
-        })
-        .collect()
+        let get = |k: &str| self.glyph_library.get(k).map_or_else(Vec::new, |g| g.contours.clone());
+        [("top", "acutecomb"), ("top", "dieresiscomb"), ("bottom", "cedillacomb"), ("ogonek", "cedillacomb")]
+            .into_iter()
+            .map(|(anchor_name, key)| GhostMarkPath { anchor_name: anchor_name.into(), contours: get(key) })
+            .collect()
     }
 
     #[must_use]

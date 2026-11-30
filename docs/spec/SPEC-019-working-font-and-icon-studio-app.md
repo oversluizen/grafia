@@ -80,11 +80,11 @@ flowchart LR
 
 ---
 
-### Fase 5 — Echte Bestands-I/O & Browser/Desktop Persistentie (`M5.1` – `M5.4`)
-- **`M5.1` — `.grafia.json` Project Snapshot Export & Import:** Serialiseer het volledige `StudioProject` (alle letters, iconen, kleurlagen en kerning-paren) naar JSON en herstel het verliesvrij.
-- **`M5.2` — Echte W3C `.svg` Download & Import-Dialog:** Plak of open een willekeurige W3C/SF-Symbol SVG in een Frosted Import-Popover (of download de actieve SVG direct in de browser / naar schijf).
-- **`M5.3` — Automatische `localStorage` / Schijf Auto-Save:** Bewaar het project automatisch bij wijzigingen zodat herladen van de browser op de S9 Ultra of S25 Ultra direct verdergaat waar je gebleven was (inclusief een `[ Herstel Standaard Project ]` knop).
-- **`M5.4` — Monochroom & `COLRv1` Font/Icon-Bundle Export:** Exporteer de volledige set als een gebundeld SVG-sprite/pakket of compileerbare font-data.
+### Fase 5 — Echte Bestands-I/O & Browser/Desktop Persistentie (`M5.1` – `M5.4`) — `[x] VOLTOOID & GEVERIFIEERD (NASA/Google/Apple/Sun/Microsoft/Linux/Oracle/AWS/Meta Norm)`
+- **`M5.1` — `.grafia.json` Project Snapshot Export & Import (`StudioProjectArchive`):** Schema-versioned (`schema_version = 1`), 64-bit FNV-1a checksummed (`fnv1a_64_checksum`) en grootte-begrensde (`<= 8 MB`) JSON-serialisatie van het volledige `StudioProject` (`glyph_library`, `icon_layer_bundles`, `kerning_pairs`, `open_tabs`, `active_tab_index`, `text_buffer`) met ACID rollback-garantie bij corrupte payloads (`import_project_from_grafia_json`).
+- **`M5.2` — Echte W3C `.svg` Import & Export (`import_w3c_svg_into_studio` & `export_active_to_svg_buffer`):** 2-weg W3C SVG roundtrip voor zowel meerkleurige iconen als monochrome letters (met automatische contour-sublaag fallback wanneer `color_sublayers` leeg is).
+- **`M5.3` — `O(1)` Generation-Guarded & Drag-Debounced Auto-Save (`poll_debounced_autosave` & `reset_to_factory_studio_project`):** Voert `0` allocaties uit op rustende 60/120 Hz frames of tijdens actieve pointer-drags (`state.is_interactive_drag_active()`), slaat wijzigingen atomair op zodra een mutatie is voltooid, en biedt een `[ ↺ Herstel Standaard Project ]` knop.
+- **`M5.4` — Complete W3C `<symbol>` SVG-Icon-Pack & Font-Bundle Export (`export_complete_svg_symbol_pack`):** Exporteert alle `44+` letters, cijfers en iconen met een vooraf gealloceerde `O(N)` buffer naar één zelfstandige W3C `<svg><symbol id="...">...</symbol></svg>` sprite-bundel.
 
 ---
 

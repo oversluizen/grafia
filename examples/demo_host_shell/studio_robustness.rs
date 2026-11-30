@@ -13,7 +13,7 @@ use grafia::interaction::CommandHistory;
 use grafia::tokens::GrafiaTheme;
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IconStudioLayerBundle {
     pub color_sublayers: Vec<CanvasColorSublayer>,
     pub contour_strokes: BTreeMap<ContourId, ContourStrokeStyle>,
@@ -238,6 +238,7 @@ pub fn verify_r1_zero_crash_and_arbtest_stress() {
     verify_r15_idle_guard_and_arbtest_fuzz(&mut app);
     super::letter_studio_workbench_ui::verify_m3_letter_studio_workflows();
     verify_m4_icon_studio_workflows();
+    super::studio_persistence_io::verify_m5_persistence_and_bundle_io();
 }
 
 #[cfg(not(target_arch = "wasm32"))]

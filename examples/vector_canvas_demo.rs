@@ -113,6 +113,7 @@ impl GrafiaVectorCanvasDemo {
             }
         });
         self.host.sync_active_glyph_to_library(&self.state);
+        let _ = self.host.poll_debounced_autosave(&self.state);
         self.host.poll_host_ports(&mut self.state);
     }
 }
