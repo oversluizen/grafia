@@ -44,16 +44,16 @@ impl Default for GrafiaVectorCanvasDemo {
 
 impl GrafiaVectorCanvasDemo {
     #[must_use]
+    #[rustfmt::skip]
     pub fn new() -> Self {
         let mut state = GrafiaCanvasState::init_glyph_a();
         state.show_selection_info_hud = true;
         fit_demo_canvas_viewport(&mut state);
-        Self {
-            state,
-            theme: GrafiaTheme::sonoma_default(),
-            show_preview_panel: false,
-            host: MockFontHost::new(),
-        }
+        #[allow(unused_mut)]
+        let mut app = Self { state, theme: GrafiaTheme::sonoma_default(), show_preview_panel: false, host: MockFontHost::new() };
+        #[cfg(target_arch = "wasm32")]
+        let _ = app.host.try_restore_from_browser_local_storage(&mut app.state, &mut app.theme);
+        app
     }
 
     /// Renders the complete interactive Grafia Vector Canvas Demo UI inside `ui`.

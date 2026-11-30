@@ -110,8 +110,8 @@ pub struct GlyphSnapshot {
     pub transform_grid_anchor: TransformGridAnchor,
     pub show_rulers: bool,
     pub writing_direction: WritingDirection,
-    pub layers: SnapshotLayerAttachments,
-    pub hinting: SnapshotHintingAndHoiState,
+    pub layers: Arc<SnapshotLayerAttachments>,
+    pub hinting: Arc<SnapshotHintingAndHoiState>,
 }
 
 impl GlyphSnapshot {
@@ -207,10 +207,11 @@ impl GlyphSnapshot {
         show_rulers: bool,
     ) -> Self {
         let (editing_background_layer, show_background) = bg_flags;
-        self.layers.background_contours = background_contours;
-        self.layers.editing_background_layer = editing_background_layer;
-        self.layers.show_background = show_background;
-        self.layers.anchors = anchors;
+        let layers = Arc::make_mut(&mut self.layers);
+        layers.background_contours = background_contours;
+        layers.editing_background_layer = editing_background_layer;
+        layers.show_background = show_background;
+        layers.anchors = anchors;
         self.multi_selection_proportional = multi_selection_proportional;
         self.transform_grid_anchor = transform_grid_anchor;
         self.show_rulers = show_rulers;
@@ -226,11 +227,12 @@ impl GlyphSnapshot {
         selected_companion_nodes: Vec<(u32, NodeId)>,
         show_master_compatibility: bool,
     ) -> Self {
-        self.layers.components = components;
-        self.layers.contour_strokes = contour_strokes;
-        self.layers.companion_master_layers = companion_master_layers;
-        self.layers.selected_companion_nodes = selected_companion_nodes;
-        self.layers.show_master_compatibility = show_master_compatibility;
+        let layers = Arc::make_mut(&mut self.layers);
+        layers.components = components;
+        layers.contour_strokes = contour_strokes;
+        layers.companion_master_layers = companion_master_layers;
+        layers.selected_companion_nodes = selected_companion_nodes;
+        layers.show_master_compatibility = show_master_compatibility;
         self
     }
 
@@ -239,9 +241,10 @@ impl GlyphSnapshot {
         mut self,
         image_and_handles: ImageAndSmartHandleSnapshot,
     ) -> Self {
-        self.layers.background_image = image_and_handles.background_image;
-        self.layers.smart_handles = image_and_handles.smart_handles;
-        self.layers.selected_extra_node = image_and_handles.selected_extra_node;
+        let layers = Arc::make_mut(&mut self.layers);
+        layers.background_image = image_and_handles.background_image;
+        layers.smart_handles = image_and_handles.smart_handles;
+        layers.selected_extra_node = image_and_handles.selected_extra_node;
         self
     }
 
@@ -254,24 +257,26 @@ impl GlyphSnapshot {
         custom_reference_frame: Option<CustomReferenceFrame>,
         writing_direction: WritingDirection,
     ) -> Self {
-        self.hinting.color_sublayers = color_sublayers;
-        self.hinting.selected_color_sublayer = selected_color_sublayer;
-        self.hinting.selected_gradient_stop = selected_gradient_stop;
-        self.hinting.custom_reference_frame = custom_reference_frame;
+        let hinting = Arc::make_mut(&mut self.hinting);
+        hinting.color_sublayers = color_sublayers;
+        hinting.selected_color_sublayer = selected_color_sublayer;
+        hinting.selected_gradient_stop = selected_gradient_stop;
+        hinting.custom_reference_frame = custom_reference_frame;
         self.writing_direction = writing_direction;
         self
     }
 
     #[must_use]
     pub fn with_hinting_and_hoi_state(mut self, hinting_and_hoi: HintingAndHoiSnapshot) -> Self {
-        self.hinting.postscript_hints = hinting_and_hoi.postscript_hints;
-        self.hinting.selected_postscript_hint = hinting_and_hoi.selected_postscript_hint;
-        self.hinting.truetype_instructions = hinting_and_hoi.truetype_instructions;
-        self.hinting.selected_truetype_instruction = hinting_and_hoi.selected_truetype_instruction;
-        self.hinting.hoi_layer_sets = hinting_and_hoi.hoi_layer_sets;
-        self.hinting.hoi_sibling_contours = hinting_and_hoi.hoi_sibling_contours;
-        self.hinting.curve_harmony = hinting_and_hoi.curve_harmony;
-        self.hinting.icon_studio = hinting_and_hoi.icon_studio;
+        let hinting = Arc::make_mut(&mut self.hinting);
+        hinting.postscript_hints = hinting_and_hoi.postscript_hints;
+        hinting.selected_postscript_hint = hinting_and_hoi.selected_postscript_hint;
+        hinting.truetype_instructions = hinting_and_hoi.truetype_instructions;
+        hinting.selected_truetype_instruction = hinting_and_hoi.selected_truetype_instruction;
+        hinting.hoi_layer_sets = hinting_and_hoi.hoi_layer_sets;
+        hinting.hoi_sibling_contours = hinting_and_hoi.hoi_sibling_contours;
+        hinting.curve_harmony = hinting_and_hoi.curve_harmony;
+        hinting.icon_studio = hinting_and_hoi.icon_studio;
         self
     }
 
@@ -353,13 +358,37 @@ impl CommandHistory {
         Self::default()
     }
 
-    pub fn record(&mut self, label: &'static str, before: GlyphSnapshot, after: GlyphSnapshot) {
+    pub fn record(
+        &mut self,
+        label: &'static str,
+        mut before: GlyphSnapshot,
+        mut after: GlyphSnapshot,
+    ) {
+        if let Some(prev) = self.undo_stack.last() {
+            if before.layers == prev.after.layers {
+                before.layers = Arc::clone(&prev.after.layers);
+            }
+            if before.hinting == prev.after.hinting {
+                before.hinting = Arc::clone(&prev.after.hinting);
+            }
+        }
+        if after.layers == before.layers {
+            after.layers = Arc::clone(&before.layers);
+        }
+        if after.hinting == before.hinting {
+            after.hinting = Arc::clone(&before.hinting);
+        }
         self.undo_stack.push(HistoryTransaction {
             label,
             before,
             after,
         });
         self.redo_stack.clear();
+    }
+
+    #[must_use]
+    pub fn last_transaction(&self) -> Option<&HistoryTransaction> {
+        self.undo_stack.last()
     }
 
     pub fn undo(&mut self, current: &mut GlyphSnapshot) -> bool {

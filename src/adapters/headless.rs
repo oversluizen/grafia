@@ -56,8 +56,9 @@ pub fn pixmap_to_rgba_image(pixmap: Pixmap) -> image::RgbaImage {
 }
 
 pub(crate) fn alloc_pixmap_or_1x1(width: u32, height: u32) -> Pixmap {
-    assert!(width > 0 && height > 0, "Pixmap dimensions must be > 0");
-    match Pixmap::new(width, height).or_else(|| Pixmap::new(1, 1)) {
+    let (w, h) = (width.max(1), height.max(1));
+    debug_assert!(w > 0 && h > 0, "Pixmap dimensions must be > 0");
+    match Pixmap::new(w, h).or_else(|| Pixmap::new(1, 1)) {
         Some(p) => p,
         None => alloc_pixmap_or_1x1(1, 1),
     }

@@ -25,7 +25,7 @@ pub mod toolbar_specs;
 pub use guided_showcase::{coach_card, tool_dutch_guide, ShowcaseChapter};
 pub use presets::{DemoPreset, StudioThemePreset};
 pub use sonoma_top_bar::{StudioSubWorkspace, StudioWorkspaceMode};
-pub use studio_project_ui::{FontGridFilter, StudioCanvasTab};
+pub use studio_project_ui::{CachedGlyphThumbnail, FontGridFilter, StudioCanvasTab};
 pub use studio_robustness::IconStudioLayerBundle;
 
 use grafia::adapters::GrafiaCanvasState;
@@ -87,6 +87,8 @@ pub struct MockFontHost {
     pub last_exported_bundle_svg: String,
     pub last_autosaved_generation: u64,
     pub autosave_revision_count: u64,
+    pub thumbnail_cache: BTreeMap<String, CachedGlyphThumbnail>,
+    pub last_downloaded_artifact: Option<(String, String, usize)>,
 }
 
 impl Default for MockFontHost {
@@ -165,6 +167,8 @@ impl MockFontHost {
             last_exported_bundle_svg: String::new(),
             last_autosaved_generation: 0,
             autosave_revision_count: 0,
+            thumbnail_cache: BTreeMap::new(),
+            last_downloaded_artifact: None,
         };
         host.populate_extended_studio_catalog();
         host.push_log(

@@ -19,9 +19,10 @@ flowchart LR
     FR["Fase 2B (R1.1-R1.5) — VOLGENDE<br/>100% Robuustheid & Zero-Crash<br/>Randgevallen-Borging<br/>(Multi-Slot Sync, Empty-Glyph, Arbtest)"]
     F3["Fase 3 (M3.1-M3.4)<br/>Echte Letter Studio:<br/>Multi-Master Switcher, Hinting,<br/>Eigen Scan-Trace & Kerning-Tabel"]
     F4["Fase 4 (M4.1-M4.4)<br/>Echte Icon Studio:<br/>Volledig Kleurlaag-Beheer,<br/>Color/Gradiënt-Kiezer & Glas-Bakker"]
-    F5["Fase 5 (M5.1-M5.4)<br/>Bestands-I/O & Persistentie:<br/>.grafia.json, W3C .svg Download/Open<br/>& LocalStorage Auto-Save"]
-    F6["Fase 6 (M6.1-M6.4)<br/>S9 Ultra / S25 Ultra PWA<br/>& S-Pen 6-DoF Hardware-Koppeling"]
-    F1 --> F2 --> FR --> F3 --> F4 --> F5 --> F6
+    F5["Fase 5 (M5.1-M5.4) — GEREED<br/>Bestands-I/O & Persistentie:<br/>.grafia.json, W3C .svg Download/Open<br/>& LocalStorage Auto-Save"]
+    F6["Fase 6 (M6.1-M6.4) — GEREED<br/>S9 Ultra / S25 Ultra PWA<br/>& S-Pen 6-DoF Hardware-Koppeling"]
+    F7["Fase 7 (M7.1-M7.4)<br/>Review-Board Optimalisaties:<br/>Arc CoW Snapshots, O(1) Grid-Cache,<br/>Schone JSON & Boot/Download Bridge"]
+    F1 --> F2 --> FR --> F3 --> F4 --> F5 --> F6 --> F7
 ```
 
 ---
@@ -100,3 +101,18 @@ flowchart LR
   5. **Apple HIG `224 dp` Uniforme Inspector-Kolom & Tactiele Glazen Tegels (`48×26 dp`):** Alle rechter inspector-kaarten handhaven exact dezelfde binnenbreedte (`224 dp`), elke knop en toggle in een 4-koloms grid deelt hetzelfde fysieke Frosted Glass kussentje (`CornerRadius 6dp`), en kleurkiezers gebruiken ronde macOS Color Wells met een `#007AFF` selectiering.
   6. **Bimanuele Duim-HUD (`MacContextThumbDial` + Horizontale `MacEdgeThumbwheel` met Actief Context-Medaillon):** Op tablet en telefoon staan het 6-sectoren modifier-duimwiel (met `⇧+⌥` op `1:30` en `⌘/⌃+⌥` op `4:30`) en het horizontale cilinder-scrollwheel (met het actieve context-icoon verlicht in het midden) symmetrisch boven elkaar aan dezelfde schermrand, volledig Undo-geregistreerd.
   7. **FNV-1a Checksummed & Eindige-Geometrie Gevalideerde `.json` Archieven:** Project-snapshots koppelen een 64-bit FNV-1a checksum aan `schema_version` en weigeren elk archief met `NaN`/`Infinity`-coördinaten ACID-atomair voordat de lopende sessie wordt aangeraakt.
+
+---
+
+### Fase 7 — Review-Board Optimalisaties: `Arc` CoW Snapshots, $O(1)$ Thumbnail Polyline Cache, Schone Gestructureerde JSON & Boot/Download Bridge (`M7.1` – `M7.4`) — `[x] VOLTOOID & GEVERIFIEERD`
+- **`M7.1` — `Arc` Copy-on-Write (`Arc::make_mut`) & Pointer-Deduplicatie voor `SnapshotLayerAttachments` & `SnapshotHintingAndHoiState` (`src/interaction/history.rs`):**
+  - `GlyphSnapshot.layers` (`Arc<SnapshotLayerAttachments>`) en `GlyphSnapshot.hinting` (`Arc<SnapshotHintingAndHoiState>`) delen hun geheugenallocatie in $O(1)$ tijd via `Arc::clone`.
+  - Bij `CommandHistory::record(label, before, after)` worden ongewijzigde `layers`- en `hinting`-structuren automatisch pointer-gededupliceerd (`Arc::ptr_eq(&tx.before.layers, &tx.after.layers) == true` en met de voorgaande transactie op de `undo_stack`), zodat contour- en puntmutaties nul duplicaat-lagen op de heap vasthouden.
+- **`M7.2` — $O(1)$ Vector-Thumbnail Polyline Cache in `[ ▦ Overzicht ]` (`CachedGlyphThumbnail`):**
+  - `MockFontHost.thumbnail_cache: BTreeMap<String, CachedGlyphThumbnail>` bewaart per glyph-key de FNV-1a 64-bit geometrie-hash (`glyph_geometry_fnv1a`) en de reeds met `kurbo::flatten` platgeslagen UPM-offset polylines (`polylines: Vec<(bool, Vec<(f32, f32)>)>`).
+  - Tijdens 60/120 Hz frames in `[ ▦ Overzicht ]` voert `paint_glyph_vector_thumbnail` bij een ongewijzigde glyph-hash **nul** `kurbo::flatten`-berekeningen uit (`thumbnail_cache_hits` stijgt, `thumbnail_cache_builds` blijft constant).
+- **`M7.3` — Schone Gestructureerde `.grafia.json` zonder Dubbele String-Escaping (`StudioProjectArchive.payload`):**
+  - `StudioProjectArchive` slaat `payload: StudioProjectPayload` rechtstreeks op als gestructureerd JSON-object zonder geneste geëscapete JSON-string (`!json.contains("\\\"glyph_library\\\"")`), terwijl `canonical_payload_checksum(&payload)` de 64-bit FNV-1a checksum deterministisch over de canonieke `BTreeMap`-geordende payload-bytes verifieert.
+- **`M7.4` — WASM Startup `localStorage` Auto-Restore & Bestands-Download / Export-Artifact Bridge (`try_restore_from_storage_json` & `trigger_studio_file_download`):**
+  - Bij het opstarten (`GrafiaVectorCanvasDemo::new()`) herstelt `try_restore_from_storage_json` op `wasm32` automatisch een eventueel eerder in `window.localStorage` (`"grafia.studio_project.v1"`) bewaard project (met veilige fallback naar de 44+ fabriekscatalogus bij lege of ongeldige data).
+  - Klikken op **Exporteer .grafia.json**, **Exporteer W3C SVG** of **Exporteer Volledig SVG-Pack** registreert het export-artifact (`last_downloaded_artifact: Option<(String, String, usize)>`) en triggert op `wasm32` een directe browser `<a download="...">` bestandsdownload.

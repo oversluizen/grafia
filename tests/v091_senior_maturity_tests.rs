@@ -671,3 +671,58 @@ fn tc_maturity_011_pre_flight_production_robustness_and_battery_pan_hardening() 
 
     verify_dirty_scene_sanitization(&mut state, c0);
 }
+
+#[test]
+fn tc_maturity_012_fase7_thumbnail_cache_clean_json_and_boot_download_bridge() {
+    let mut app = demo_app::GrafiaVectorCanvasDemo::new();
+
+    // 1. M7.2: O(1) Vector-Thumbnail Polyline Cache in `[ ▦ Overzicht ]`
+    let (builds1, hits1) = app.host.ensure_all_grid_thumbnails_cached();
+    assert!(builds1 >= 44 && hits1 == 0);
+    let (builds2, hits2) = app.host.ensure_all_grid_thumbnails_cached();
+    assert_eq!((builds2, hits2), (0, builds1));
+    if let Some(g_a) = app.host.glyph_library.get_mut("A") {
+        g_a.contours[0].nodes[0].point.x.0 += 15.0;
+    }
+    let (builds3, hits3) = app.host.ensure_all_grid_thumbnails_cached();
+    assert_eq!((builds3, hits3), (1, builds1 - 1));
+
+    // 2. M7.3 & M7.4: Clean structured `.grafia.json` (zero double-escaping) + File-Download Artifact + Boot Restore
+    let custom_key = app
+        .host
+        .create_new_glyph_or_icon(true, &mut app.state, &mut app.theme);
+    let json = app.host.export_project_to_grafia_json(&app.state);
+    assert!(
+        json.contains("\"payload\":{") && !json.contains("\\\"glyph_library\\\""),
+        "M7.3: .grafia.json must store structured payload object without double-escaped inner JSON string"
+    );
+    assert_eq!(
+        app.host
+            .last_downloaded_artifact
+            .as_ref()
+            .map(|(name, mime, len)| (name.as_str(), mime.as_str(), *len > 100)),
+        Some(("studio-project.grafia.json", "application/json", true))
+    );
+
+    let _svg = app.host.export_active_to_svg_buffer(&app.state);
+    assert_eq!(
+        app.host
+            .last_downloaded_artifact
+            .as_ref()
+            .map(|(_, mime, len)| (mime.as_str(), *len > 20)),
+        Some(("image/svg+xml", true))
+    );
+
+    let mut boot_app = demo_app::GrafiaVectorCanvasDemo::new();
+    assert!(!boot_app.host.try_restore_from_storage_json(
+        Some("{corrupt_boot_payload"),
+        &mut boot_app.state,
+        &mut boot_app.theme
+    ));
+    assert!(boot_app.host.try_restore_from_storage_json(
+        Some(&json),
+        &mut boot_app.state,
+        &mut boot_app.theme
+    ));
+    assert!(boot_app.host.glyph_library.contains_key(&custom_key));
+}

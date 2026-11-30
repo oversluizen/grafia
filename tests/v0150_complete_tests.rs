@@ -2941,3 +2941,84 @@ fn tc_v0180_005_arbtest_multi_slot_aova_touch_oneshot_modifiers_and_active_slot_
     })
     .budget_ms(350);
 }
+
+#[test]
+fn tc_v0190_007_arc_cow_snapshot_deduplication_across_contour_mutations() {
+    use grafia::core::{
+        AnchorId, CanvasAnchor, CanvasColorSublayer, ColorLayerPaint, ContourId, FontPoint,
+        GlyphContour, PostScriptHint, PostScriptHintAxis,
+    };
+    use std::sync::Arc;
+
+    let mut st = GrafiaCanvasState::init_glyph_a();
+    st.anchors.push(CanvasAnchor::new(
+        AnchorId(1),
+        "top",
+        FontPoint::new(300.0, 700.0),
+    ));
+    st.postscript_hints.push(PostScriptHint {
+        id: 1,
+        axis: PostScriptHintAxis::Horizontal,
+        origin_upm: 0.0,
+        width_upm: 60.0,
+        is_ghost: false,
+        top_ghost: false,
+        start_node: None,
+        end_node: None,
+        selected: false,
+    });
+    st.set_color_sublayers(vec![CanvasColorSublayer {
+        id: 1,
+        name: "DetachedGlassBadge".to_owned(),
+        contours: vec![GlyphContour::new(ContourId(99), Vec::new())],
+        paint: ColorLayerPaint::Solid {
+            rgba: [0, 122, 255, 255],
+        },
+        opacity: 1.0,
+        visible: true,
+        locked: false,
+    }]);
+
+    let snap_a = st.snapshot();
+    let snap_b = snap_a.clone();
+    assert!(
+        Arc::ptr_eq(&snap_a.layers, &snap_b.layers)
+            && Arc::ptr_eq(&snap_a.hinting, &snap_b.hinting),
+        "M7.1: Cloning GlyphSnapshot must share Arc<SnapshotLayerAttachments> and Arc<SnapshotHintingAndHoiState> in O(1)"
+    );
+
+    // Mutate only contour node geometry (leaving layers and hinting unchanged):
+    let before1 = st.snapshot();
+    st.contours[0][0].point.x.0 += 12.0;
+    st.sync_paths_from_contours();
+    st.record_mutation("Nudge Node 1", before1);
+
+    let tx1 = st
+        .history
+        .last_transaction()
+        .expect("Transaction 1 must be recorded")
+        .clone();
+    assert!(
+        Arc::ptr_eq(&tx1.before.layers, &tx1.after.layers)
+            && Arc::ptr_eq(&tx1.before.hinting, &tx1.after.hinting),
+        "M7.1: Unchanged layers and hinting must be pointer-deduplicated between before and after snapshots"
+    );
+
+    // Second contour mutation must also pointer-deduplicate with Transaction 1's after snapshot:
+    let before2 = st.snapshot();
+    st.contours[0][0].point.y.0 += 8.0;
+    st.sync_paths_from_contours();
+    st.record_mutation("Nudge Node 2", before2);
+
+    let tx2 = st
+        .history
+        .last_transaction()
+        .expect("Transaction 2 must be recorded");
+    assert!(
+        Arc::ptr_eq(&tx1.after.layers, &tx2.before.layers)
+            && Arc::ptr_eq(&tx2.before.layers, &tx2.after.layers)
+            && Arc::ptr_eq(&tx1.after.hinting, &tx2.before.hinting)
+            && Arc::ptr_eq(&tx2.before.hinting, &tx2.after.hinting),
+        "M7.1: Consecutive contour transactions must share the single Arc allocation for unchanged layers & hinting"
+    );
+}
