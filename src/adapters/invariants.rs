@@ -369,6 +369,26 @@ impl GrafiaCanvasState {
 
     /// Central State Invariant Checker (`STD-ARCH §3.5`).
     pub fn validate_invariants(&self) -> Result<(), String> {
+        if self.surface_profile == crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography {
+            if !self.active_tool.is_glyphs4_typography_tool() {
+                return Err(format!(
+                    "Invariant violated: tool {:?} forbidden in Glyphs4Typography profile",
+                    self.active_tool
+                ));
+            }
+            if self.view_mode == crate::adapters::state::CanvasViewMode::LiquidGlass {
+                return Err(
+                    "Invariant violated: LiquidGlass view_mode forbidden in Glyphs4Typography profile"
+                        .into(),
+                );
+            }
+            if self.show_smart_corner_pins || self.power_nudge_enabled || self.show_tunni_lines {
+                return Err(
+                    "Invariant violated: non-Glyphs4 overlay flags active in Glyphs4Typography profile"
+                        .into(),
+                );
+            }
+        }
         let all_ids = self.validate_contour_and_node_invariants()?;
         self.validate_selection_and_pen_pointers(&all_ids)?;
         self.validate_guides_and_text_stream()?;

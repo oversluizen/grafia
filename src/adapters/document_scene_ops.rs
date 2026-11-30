@@ -210,6 +210,7 @@ impl GrafiaCanvasState {
         );
         self.icon_studio = scene.icon_studio.sanitized();
         self.history = CommandHistory::new();
+        self.enforce_active_surface_profile();
         self.bump_content_generation();
         self.assert_invariants();
     }

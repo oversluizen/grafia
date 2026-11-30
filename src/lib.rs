@@ -9,9 +9,9 @@ pub mod snapping;
 pub mod tokens;
 
 pub use adapters::{
-    AnnotationDragMode, BBoxDragState, CanvasTool, CanvasViewMode, DragSessionTransients,
-    DrawingToolState, GradientDragState, GrafiaCanvasResponse, GrafiaCanvasState,
-    GrafiaCanvasWidget, GuideDragState, KnifeDragState, MeasurementDragState,
+    AnnotationDragMode, BBoxDragState, CanvasSurfaceProfile, CanvasTool, CanvasViewMode,
+    DragSessionTransients, DrawingToolState, GradientDragState, GrafiaCanvasResponse,
+    GrafiaCanvasState, GrafiaCanvasWidget, GuideDragState, KnifeDragState, MeasurementDragState,
     PenInteractionTransients, PencilDragState, PixelDragState, PrimitiveDragState,
     TextInteractionTransients,
 };

@@ -118,15 +118,12 @@ impl MockFontHost {
             });
     }
 
-    pub fn activate_sub_workspace(
-        &mut self,
-        sub: StudioSubWorkspace,
-        state: &mut GrafiaCanvasState,
-        theme: &mut GrafiaTheme,
-    ) {
+    #[rustfmt::skip]
+    pub fn activate_sub_workspace(&mut self, sub: StudioSubWorkspace, state: &mut GrafiaCanvasState, theme: &mut GrafiaTheme) {
         self.active_workspace = sub;
         self.switch_studio_workspace(sub.studio_mode(), state);
         self.apply_preset(sub.default_preset(), state, theme);
+        state.show_smart_corner_pins = matches!(sub, StudioSubWorkspace::LetterCagdAndStems | StudioSubWorkspace::IconVectorAndGlass | StudioSubWorkspace::IconKineticAndTouch);
         self.initial_canvas_fitted = false;
     }
 

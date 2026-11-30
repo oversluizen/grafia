@@ -354,8 +354,18 @@ fn handle_unmodified_shortcut_key(
         Key::Backspace | Key::Delete => {
             delete_selected_nodes_or_guide(state, shift_active, alt_active)
         }
-        Key::OpenBracket => state.reorder_selected_color_sublayer(-1),
-        Key::CloseBracket => state.reorder_selected_color_sublayer(1),
+        Key::OpenBracket
+            if state.surface_profile
+                != crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography =>
+        {
+            state.reorder_selected_color_sublayer(-1)
+        }
+        Key::CloseBracket
+            if state.surface_profile
+                != crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography =>
+        {
+            state.reorder_selected_color_sublayer(1)
+        }
         _ => false,
     }
 }

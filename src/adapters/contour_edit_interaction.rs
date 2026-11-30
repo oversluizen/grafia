@@ -120,6 +120,8 @@ pub fn dispatch_transform_and_clipboard_shortcut(
     alt_active: bool,
     cmd_active: bool,
 ) -> bool {
+    let full =
+        state.surface_profile != crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography;
     match key {
         Key::B if cmd_active && alt_active && shift_active => {
             state.show_bounding_box = !state.show_bounding_box;
@@ -145,11 +147,11 @@ pub fn dispatch_transform_and_clipboard_shortcut(
             state.activate_tool(CanvasTool::Zoom);
             true
         }
-        Key::C if !cmd_active && !shift_active && !alt_active => {
+        Key::C if full && !cmd_active && !shift_active && !alt_active => {
             state.toggle_power_nudge();
             true
         }
-        Key::H if cmd_active && shift_active && !alt_active => {
+        Key::H if full && cmd_active && shift_active && !alt_active => {
             state.harmonize_selected_nodes();
             true
         }

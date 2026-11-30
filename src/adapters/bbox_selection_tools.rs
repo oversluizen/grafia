@@ -128,6 +128,14 @@ impl GrafiaCanvasState {
     }
 
     pub fn activate_tool(&mut self, tool: CanvasTool) {
+        let tool = if self.surface_profile
+            == crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography
+            && !tool.is_glyphs4_typography_tool()
+        {
+            CanvasTool::Select
+        } else {
+            tool
+        };
         self.cancel_in_flight_interaction_and_rollback();
         if tool == CanvasTool::Text && self.active_tool != CanvasTool::Text {
             self.text_transients.last_select_tool = self.active_tool;

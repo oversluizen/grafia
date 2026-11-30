@@ -21,8 +21,9 @@ flowchart LR
     F4["Fase 4 (M4.1-M4.4)<br/>Echte Icon Studio:<br/>Volledig Kleurlaag-Beheer,<br/>Color/Gradiënt-Kiezer & Glas-Bakker"]
     F5["Fase 5 (M5.1-M5.4) — GEREED<br/>Bestands-I/O & Persistentie:<br/>.grafia.json, W3C .svg Download/Open<br/>& LocalStorage Auto-Save"]
     F6["Fase 6 (M6.1-M6.4) — GEREED<br/>S9 Ultra / S25 Ultra PWA<br/>& S-Pen 6-DoF Hardware-Koppeling"]
-    F7["Fase 7 (M7.1-M7.4)<br/>Review-Board Optimalisaties:<br/>Arc CoW Snapshots, O(1) Grid-Cache,<br/>Schone JSON & Boot/Download Bridge"]
-    F1 --> F2 --> FR --> F3 --> F4 --> F5 --> F6 --> F7
+    F7["Fase 7 (M7.1-M7.4) — GEREED<br/>Review-Board Optimalisaties:<br/>Arc CoW Snapshots, O(1) Grid-Cache,<br/>Schone JSON & Boot/Download Bridge"]
+    F8["Fase 8 (M8.1-M8.4)<br/>CanvasSurfaceProfile Isolatie:<br/>Glyphs4Typography vs FullVectorStudio,<br/>O(1) SmartCorner Guard & Patrix Bridge"]
+    F1 --> F2 --> FR --> F3 --> F4 --> F5 --> F6 --> F7 --> F8
 ```
 
 ---
@@ -116,3 +117,18 @@ flowchart LR
 - **`M7.4` — WASM Startup `localStorage` Auto-Restore & Bestands-Download / Export-Artifact Bridge (`try_restore_from_storage_json` & `trigger_studio_file_download`):**
   - Bij het opstarten (`GrafiaVectorCanvasDemo::new()`) herstelt `try_restore_from_storage_json` op `wasm32` automatisch een eventueel eerder in `window.localStorage` (`"grafia.studio_project.v1"`) bewaard project (met veilige fallback naar de 44+ fabriekscatalogus bij lege of ongeldige data).
   - Klikken op **Exporteer .grafia.json**, **Exporteer W3C SVG** of **Exporteer Volledig SVG-Pack** registreert het export-artifact (`last_downloaded_artifact: Option<(String, String, usize)>`) en triggert op `wasm32` een directe browser `<a download="...">` bestandsdownload.
+
+---
+
+### Fase 8 — `CanvasSurfaceProfile` (`Glyphs4Typography` vs. `FullVectorStudio`), $O(1)$ Smart-Corner Pin Isolatie & Patrix Bridge (`M8.1` – `M8.4`) — `[x] VOLTOOID & GEVERIFIEERD`
+- **`M8.1` — `show_smart_corner_pins: bool` Opt-In Guard (Default `false`) & $O(1)$ Early-Exit (`src/adapters/state.rs`, `src/adapters/smart_handle_interaction.rs`):**
+  - `CanvasOverlayDisplayState` bevat `pub show_smart_corner_pins: bool` met standaardwaarde **`false`** bij `Default` en `GrafiaCanvasState::new(...)`.
+  - Wanneer `!self.overlay_flags.show_smart_corner_pins && self.curve_harmony.smart_corners.is_empty()` (of wanneer `self.surface_profile == CanvasSurfaceProfile::Glyphs4Typography`), stopt `compute_smart_corner_radius_pins(&self)` en `try_begin_smart_corner_pin_drag(&mut self)` op de allereerste $O(1)$ instructie (`0` contouren gescand, `0` heap-allocaties, `0` pinnen getekend, `0` kliks onderschept op geselecteerde `NodeType::Corner`-knopen).
+- **`M8.2` — Eersteklas `CanvasSurfaceProfile` (`Glyphs4Typography` vs. `FullVectorStudio`) & NASA Design-by-Contract `validate_invariants()`:**
+  - `CanvasSurfaceProfile::Glyphs4Typography` staat uitsluitend de 15 authentieke Glyphs 4 tools (`Select`, `Pen`, `Rotate`, `Scale`, `Lasso`, `Zoom`, `Knife`, `Primitives`, `Measurement`, `Annotation`, `Pencil`, `Pixel`, `Text`, `TrueTypeInstructor`, `Hoi`) en de 3 Glyphs 4 view-modes (`EditWireframe`, `PreviewFilled`, `ShapeThumbnail`) toe.
+  - `state.apply_surface_profile(profile)` en `state.enforce_active_surface_profile()` worden afgedwongen in `activate_tool`, `load_document_scene` en `restore_snapshot`, en blokkeren in `Glyphs4Typography` ook niet-Glyphs-4 sneltoetsen (`C` Power Nudge, `Cmd+Shift+H` G2/G3 Harmonize, `[` / `]` Color Sublayer z-order).
+  - `state.validate_invariants()` verifieert als harde invariant dat onder `CanvasSurfaceProfile::Glyphs4Typography` nooit een niet-Glyphs-4 tool, `CanvasViewMode::LiquidGlass` of `show_smart_corner_pins` actief is.
+- **`M8.3` — Workspace-Specifieke Smart-Corner Activering in de Standalone Studio App (`examples/demo_host_shell/sonoma_top_bar.rs`):**
+  - In `Workspace 1 (Contour & Spatiëring)` en `Workspace 3 (Masters & Hinting)` staat `state.show_smart_corner_pins = false` zodat lettercontouren bij knoopselectie 100% schoon blijven volgens Glyphs 4; in `Workspace 2 (Bochten & Stamdikte)` en `Workspace 4/5 (Icon Studio)` wordt `state.show_smart_corner_pins = true` geactiveerd.
+- **`M8.4` — Cross-Repo Patrix-Bridge Koppeling (`patrix-render::grafia_bridge::enforce_release_gate_on_canvas_state`) & `arbtest` Surface-Lock Fuzzer:**
+  - `enforce_release_gate_on_canvas_state` in `patrix-render` roept onder `baseline-v1` direct `state.apply_surface_profile(CanvasSurfaceProfile::Glyphs4Typography)` aan, geborgd door deterministische pixel-/hit-test oracles en een property-based `arbtest` fuzzer.

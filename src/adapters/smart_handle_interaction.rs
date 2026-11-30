@@ -93,9 +93,59 @@ pub fn handle_smart_handle_pointer_release(state: &mut GrafiaCanvasState) -> Opt
 }
 
 impl GrafiaCanvasState {
-    /// Computes on-canvas `SmartCornerRadiusPin` handles for selected or active `Corner` nodes (`SPEC-017 §2.7`).
+    /// Applies a `CanvasSurfaceProfile` (`Glyphs4Typography` vs `FullVectorStudio`) and enforces its surface locks (`SPEC-019 §Fase 8`).
+    pub fn apply_surface_profile(&mut self, profile: crate::adapters::state::CanvasSurfaceProfile) {
+        self.surface_profile = profile;
+        self.enforce_active_surface_profile();
+    }
+
+    /// Enforces the active `CanvasSurfaceProfile` invariants in `O(1)` (`SPEC-019 §Fase 8`).
+    pub fn enforce_active_surface_profile(&mut self) {
+        if self.surface_profile == crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography {
+            if !self.active_tool.is_glyphs4_typography_tool() {
+                self.active_tool = CanvasTool::Select;
+            }
+            if self.view_mode == crate::adapters::state::CanvasViewMode::LiquidGlass {
+                self.view_mode = crate::adapters::state::CanvasViewMode::EditWireframe;
+            }
+            self.show_smart_corner_pins = false;
+            self.show_tunni_lines = false;
+            self.power_nudge_enabled = false;
+            self.curve_harmony.genius_nodes.clear();
+            self.curve_harmony.g3_nodes.clear();
+            self.curve_harmony.servo_scaling_enabled = false;
+            self.curve_harmony.show_curvature_comb = false;
+            self.curve_harmony.show_outline_audit = false;
+            self.curve_harmony.smart_corners.clear();
+            self.curve_harmony.symmetry_overlay_mode = crate::core::SymmetryOverlayMode::default();
+            self.curve_harmony.show_measurement_rainbow = false;
+            self.curve_harmony.curved_trajectories.clear();
+            self.curve_harmony.show_optical_rhythm_fill = false;
+            self.curve_harmony.active_mirror_axis = crate::core::ActiveMirrorAxis::None;
+            self.curve_harmony.show_stem_gauge = false;
+            self.curve_harmony.show_visual_centroid = false;
+            self.icon_studio.kinetic.playing = false;
+            self.icon_studio.radial_symmetry.fold_count = 1;
+            self.icon_studio.variable_width_strokes.clear();
+        }
+    }
+
+    /// Returns `true` when on-canvas `SmartCornerRadiusPin` handles are permitted in the current profile and overlay state (`SPEC-019 §M8.1`).
+    #[must_use]
+    pub fn has_smart_corner_pins_active(&self) -> bool {
+        self.surface_profile != crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography
+            && (self.show_smart_corner_pins
+                || !self.curve_harmony.smart_corners.is_empty()
+                || !self.color_sublayers.is_empty()
+                || self.active_tool == CanvasTool::ShapeBuilder)
+    }
+
+    /// Computes on-canvas `SmartCornerRadiusPin` handles for selected or active `Corner` nodes (`SPEC-017 §2.7`, `SPEC-019 §M8.1`).
     #[must_use]
     pub fn compute_smart_corner_radius_pins(&self) -> Vec<SmartCornerRadiusPin> {
+        if !self.has_smart_corner_pins_active() {
+            return Vec::new();
+        }
         compute_smart_corner_radius_pins(
             &self.glyph.contours,
             &self.selected_nodes,
@@ -103,12 +153,15 @@ impl GrafiaCanvasState {
         )
     }
 
-    /// Hit-tests `SmartCornerRadiusPin` handles and begins an interactive corner-radius drag (`SPEC-017 §2.7`).
+    /// Hit-tests `SmartCornerRadiusPin` handles and begins an interactive corner-radius drag (`SPEC-017 §2.7`, `SPEC-019 §M8.1`).
     pub fn try_begin_smart_corner_pin_drag(
         &mut self,
         _scr: ScreenPoint,
         font_pt: FontPoint,
     ) -> bool {
+        if !self.has_smart_corner_pins_active() {
+            return false;
+        }
         let pins = self.compute_smart_corner_radius_pins();
         if pins.is_empty() {
             return false;

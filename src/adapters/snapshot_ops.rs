@@ -293,6 +293,7 @@ impl GrafiaCanvasState {
         self.pending_pen_first_bcp_in = snap
             .pending_pen_first_bcp_in
             .filter(|&(c, _)| c < self.contours.len() && !self.is_contour_closed(c));
+        self.enforce_active_surface_profile();
         self.bump_content_generation();
     }
 

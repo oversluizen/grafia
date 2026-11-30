@@ -74,6 +74,23 @@ impl CanvasTool {
     pub const fn allows_path_segment_interaction(self) -> bool {
         matches!(self, Self::Select | Self::Pen)
     }
+
+    #[must_use]
+    pub const fn is_glyphs4_typography_tool(self) -> bool {
+        !matches!(
+            self,
+            Self::Stem | Self::CurvedTrajectory | Self::Trowel | Self::Cleaner | Self::ShapeBuilder
+        )
+    }
+}
+
+/// Surface capability profile locking the canvas to either pure baseline typography
+/// or the full `Grafia` CAGD & Vector Icon Studio (`SPEC-019 §Fase 8`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum CanvasSurfaceProfile {
+    #[default]
+    FullVectorStudio,
+    Glyphs4Typography,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -116,6 +133,8 @@ pub struct CanvasOverlayDisplayState {
     pub show_tunni_lines: bool,
     pub power_nudge_enabled: bool,
     pub show_selection_info_hud: bool,
+    pub show_smart_corner_pins: bool,
+    pub surface_profile: CanvasSurfaceProfile,
 }
 
 impl Default for CanvasOverlayDisplayState {
@@ -133,6 +152,8 @@ impl Default for CanvasOverlayDisplayState {
             show_tunni_lines: false,
             power_nudge_enabled: false,
             show_selection_info_hud: false,
+            show_smart_corner_pins: false,
+            surface_profile: CanvasSurfaceProfile::FullVectorStudio,
         }
     }
 }

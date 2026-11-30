@@ -151,6 +151,7 @@ impl MockFontHost {
         state.icon_studio.symbol_layer_tags.clear();
         state.icon_studio.variable_width_strokes.clear();
         state.show_metrics = !is_icon;
+        state.show_smart_corner_pins = is_icon;
         state.set_icon_keyline_grid_enabled(is_icon);
         let metrics = state.metrics.clone();
         state.load_glyph(g, metrics);

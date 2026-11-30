@@ -64,6 +64,6 @@ pub use headless::{pixmap_to_rgba_image, rasterize_canvas_subregion};
 pub use input_dispatcher::InputDispatcher;
 pub use painter_pass::CanvasPainter;
 pub use state::{
-    CanvasTool, CanvasViewMode, DragSessionTransients, GrafiaCanvasResponse, GrafiaCanvasState,
-    PenInteractionTransients, TextInteractionTransients,
+    CanvasSurfaceProfile, CanvasTool, CanvasViewMode, DragSessionTransients, GrafiaCanvasResponse,
+    GrafiaCanvasState, PenInteractionTransients, TextInteractionTransients,
 };

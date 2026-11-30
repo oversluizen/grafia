@@ -726,3 +726,158 @@ fn tc_maturity_012_fase7_thumbnail_cache_clean_json_and_boot_download_bridge() {
     ));
     assert!(boot_app.host.glyph_library.contains_key(&custom_key));
 }
+
+fn verify_glyphs4_surface_profile_arbtest(
+    state: &mut GrafiaCanvasState,
+    pin0_scr: grafia::ScreenPoint,
+    pin0_pt: FontPoint,
+) {
+    use grafia::adapters::keyboard::dispatch_keyboard_event;
+    use grafia::CanvasViewMode;
+
+    let all_tools = [
+        CanvasTool::Select,
+        CanvasTool::Pen,
+        CanvasTool::Rotate,
+        CanvasTool::Scale,
+        CanvasTool::Lasso,
+        CanvasTool::Zoom,
+        CanvasTool::Knife,
+        CanvasTool::Primitives,
+        CanvasTool::Measurement,
+        CanvasTool::Annotation,
+        CanvasTool::Pencil,
+        CanvasTool::Pixel,
+        CanvasTool::Text,
+        CanvasTool::TrueTypeInstructor,
+        CanvasTool::Hoi,
+        CanvasTool::Stem,
+        CanvasTool::CurvedTrajectory,
+        CanvasTool::Trowel,
+        CanvasTool::Cleaner,
+        CanvasTool::ShapeBuilder,
+    ];
+    arbtest::arbtest(|u| {
+        match u.int_in_range(0..=4)? {
+            0 => state.activate_tool(all_tools[u.int_in_range(0..=19)?]),
+            1 => {
+                let k = [
+                    egui::Key::C,
+                    egui::Key::H,
+                    egui::Key::OpenBracket,
+                    egui::Key::CloseBracket,
+                    egui::Key::V,
+                    egui::Key::P,
+                ][u.int_in_range(0..=5)?];
+                let (sh, cmd) = (u.arbitrary::<bool>()?, u.arbitrary::<bool>()?);
+                let ev = egui::Event::Key {
+                    key: k,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers {
+                        command: cmd,
+                        shift: sh,
+                        ..Default::default()
+                    },
+                };
+                let _ = dispatch_keyboard_event(state, &ev, sh, cmd, false, egui::Rect::EVERYTHING);
+            }
+            2 => {
+                let mut scene = state.export_document_scene();
+                scene.curve_harmony.genius_nodes.insert(NodeId(1));
+                state.load_document_scene(scene);
+            }
+            3 => {
+                let _ = state.try_begin_smart_corner_pin_drag(pin0_scr, pin0_pt);
+            }
+            _ => {
+                let _ = state.undo();
+                let _ = state.redo();
+            }
+        }
+        assert!(state.validate_invariants().is_ok());
+        assert!(state.compute_smart_corner_radius_pins().is_empty());
+        assert!(!state.show_smart_corner_pins && !state.power_nudge_enabled);
+        assert_ne!(state.view_mode, CanvasViewMode::LiquidGlass);
+        Ok(())
+    })
+    .budget_ms(120);
+}
+
+#[test]
+fn tc_maturity_013_fase8_glyphs4_surface_profile_smart_corner_isolation_and_arbtest() {
+    use grafia::adapters::headless::rasterize_canvas_subregion;
+    use grafia::adapters::keyboard::dispatch_keyboard_event;
+    use grafia::{CanvasSurfaceProfile, CanvasViewMode};
+
+    let theme = GrafiaTheme::sonoma_default();
+    let mut state = GrafiaCanvasState::init_glyph_a();
+    state.fit_viewport_to_glyph(480.0, 360.0);
+
+    assert!(!state.show_smart_corner_pins);
+    state.select_all_nodes();
+    assert!(!state.selected_nodes.is_empty());
+    assert!(state.compute_smart_corner_radius_pins().is_empty());
+    let pix_clean = rasterize_canvas_subregion(&state, &theme, 480, 360);
+
+    state.show_smart_corner_pins = true;
+    let pins_when_enabled = state.compute_smart_corner_radius_pins();
+    assert!(!pins_when_enabled.is_empty());
+    let pin0 = pins_when_enabled[0];
+    let pix_with_pins = rasterize_canvas_subregion(&state, &theme, 480, 360);
+    assert_ne!(pix_clean.data(), pix_with_pins.data());
+
+    state.show_smart_corner_pins = false;
+    let pin0_scr = state.viewport.to_screen(pin0.pin_pt);
+    assert!(!state.try_begin_smart_corner_pin_drag(pin0_scr, pin0.pin_pt));
+
+    state.show_smart_corner_pins = true;
+    state.apply_surface_profile(CanvasSurfaceProfile::Glyphs4Typography);
+    assert_eq!(
+        state.surface_profile,
+        CanvasSurfaceProfile::Glyphs4Typography
+    );
+    assert!(!state.show_smart_corner_pins && state.compute_smart_corner_radius_pins().is_empty());
+
+    for forbidden_tool in [
+        CanvasTool::Stem,
+        CanvasTool::CurvedTrajectory,
+        CanvasTool::Trowel,
+        CanvasTool::Cleaner,
+        CanvasTool::ShapeBuilder,
+    ] {
+        state.activate_tool(forbidden_tool);
+        assert_eq!(state.active_tool, CanvasTool::Select);
+    }
+
+    for (k, sh, cmd) in [(egui::Key::C, false, false), (egui::Key::H, true, true)] {
+        let ev = egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers {
+                command: cmd,
+                shift: sh,
+                ..Default::default()
+            },
+        };
+        let _ = dispatch_keyboard_event(&mut state, &ev, sh, cmd, false, egui::Rect::EVERYTHING);
+    }
+    assert!(
+        !state.power_nudge_enabled
+            && state.curve_harmony.genius_nodes.is_empty()
+            && state.curve_harmony.g3_nodes.is_empty()
+    );
+
+    state.show_smart_corner_pins = true;
+    assert!(state.validate_invariants().is_err());
+    state.show_smart_corner_pins = false;
+    state.view_mode = CanvasViewMode::LiquidGlass;
+    assert!(state.validate_invariants().is_err());
+    state.enforce_active_surface_profile();
+    assert!(state.validate_invariants().is_ok());
+
+    verify_glyphs4_surface_profile_arbtest(&mut state, pin0_scr, pin0.pin_pt);
+}
