@@ -147,9 +147,16 @@ pub fn audit_contours_outlines(
     contours: &[GlyphContour],
     italic_angle_deg: f64,
 ) -> Vec<OutlineAuditFinding> {
-    debug_assert!(italic_angle_deg.is_finite());
+    let safe_italic = if italic_angle_deg.is_finite() {
+        italic_angle_deg.clamp(
+            -crate::core::math_consts::SLANT_MAX_ANGLE_DEG,
+            crate::core::math_consts::SLANT_MAX_ANGLE_DEG,
+        )
+    } else {
+        0.0
+    };
     let mut findings = Vec::new();
-    let tan_italic = (italic_angle_deg * DEG_TO_RAD_F64).tan();
+    let tan_italic = (safe_italic * DEG_TO_RAD_F64).tan();
     for (contour_idx, contour) in contours.iter().enumerate() {
         let segments = extract_segments(&contour.nodes, contour.closed);
         for (seg_idx, seg) in segments.iter().enumerate() {
@@ -160,7 +167,7 @@ pub fn audit_contours_outlines(
                     let (p0, p3) = (contour.nodes[start_idx].point, contour.nodes[end_idx].point);
                     let (dx, dy) = (p3.x.0 - p0.x.0, p3.y.0 - p0.y.0);
                     if dx.hypot(dy) >= AUDIT_STEM_MIN_LEN_UPM {
-                        let dev = min_axis_deviation_deg(dx, dy, italic_angle_deg);
+                        let dev = min_axis_deviation_deg(dx, dy, safe_italic);
                         if (AUDIT_QUASI_ORTHO_MIN_DEG..=AUDIT_QUASI_ORTHO_MAX_DEG).contains(&dev) {
                             findings.push(OutlineAuditFinding {
                                 contour_id: contour.id,

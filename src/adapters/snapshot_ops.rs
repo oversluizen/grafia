@@ -59,9 +59,25 @@ impl GrafiaCanvasState {
             .max()
             .unwrap_or(1);
         let mut next_id = self.next_node_id.max(max_existing);
+        let max_c = crate::core::math_consts::ICON_STUDIO_MAX_COORD_ABS_UPM;
+        let sanitize_coord = |v: f64| {
+            if v.is_finite() {
+                v.clamp(-max_c, max_c)
+            } else {
+                0.0
+            }
+        };
+        if !glyph.width.is_finite() || glyph.width < 0.0 {
+            glyph.width = self.metrics.advance_width.max(0.0);
+        }
+        if !glyph.height.is_finite() || glyph.height <= 0.0 {
+            glyph.height = self.metrics.cap_height;
+        }
         for (idx, gc) in glyph.contours.iter_mut().enumerate() {
             gc.id = ContourId(idx);
             for n in &mut gc.nodes {
+                n.point.x.0 = sanitize_coord(n.point.x.0);
+                n.point.y.0 = sanitize_coord(n.point.y.0);
                 if n.id.0 == 0 || !seen_ids.insert(n.id) {
                     n.id = NodeId(next_id);
                     seen_ids.insert(n.id);

@@ -275,14 +275,23 @@ pub fn compute_scale_tool_affine(
 }
 
 fn round_grid_coord(pt: FontPoint, grid_step_upm: f64) -> FontPoint {
-    if grid_step_upm > 0.0 {
-        FontPoint::new(
+    let max_c = crate::core::math_consts::ICON_STUDIO_MAX_COORD_ABS_UPM;
+    let sanitize = |v: f64| {
+        if v.is_finite() {
+            v.clamp(-max_c, max_c)
+        } else {
+            0.0
+        }
+    };
+    let (x, y) = if grid_step_upm > 0.0 && grid_step_upm.is_finite() {
+        (
             (pt.x.0 / grid_step_upm).round() * grid_step_upm,
             (pt.y.0 / grid_step_upm).round() * grid_step_upm,
         )
     } else {
-        pt
-    }
+        (pt.x.0, pt.y.0)
+    };
+    FontPoint::new(sanitize(x), sanitize(y))
 }
 
 fn propagate_unselected_offcurve_in_contour(

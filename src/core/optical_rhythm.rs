@@ -56,6 +56,38 @@ pub enum ActiveMirrorAxis {
     },
 }
 
+fn sanitize_optical_pair_params(
+    left_advance_upm: f64,
+    right_offset_x_upm: f64,
+    cfg: &OpticalPairConfig,
+) -> (f64, f64, f64, f64, usize, f64, f64) {
+    let f_or = |v: f64, d: f64| if v.is_finite() { v } else { d };
+    let (y0, y1) = if cfg.y_min_upm.is_finite() && cfg.y_max_upm.is_finite() {
+        (
+            cfg.y_min_upm.min(cfg.y_max_upm),
+            cfg.y_min_upm.max(cfg.y_max_upm),
+        )
+    } else {
+        (DEFAULT_BASELINE_UPM, DEFAULT_CAP_HEIGHT_UPM)
+    };
+    let n = cfg.sample_count.clamp(
+        OPTICAL_MIN_SAMPLE_COUNT,
+        crate::core::math_consts::MAX_SVG_CONTOUR_NODES,
+    );
+    let max_depth = f_or(cfg.max_cavity_depth_upm, OPTICAL_DEFAULT_MAX_CAVITY_UPM).abs();
+    let max_a = crate::core::math_consts::SLANT_MAX_ANGLE_DEG;
+    let tan_it = (f_or(cfg.italic_angle_deg, 0.0).clamp(-max_a, max_a) * DEG_TO_RAD_F64).tan();
+    (
+        f_or(left_advance_upm, 0.0),
+        f_or(right_offset_x_upm, 0.0),
+        y0,
+        y1,
+        n,
+        max_depth,
+        tan_it,
+    )
+}
+
 /// Evaluates scanline optical inter-shape whitespace area and minimum clearance between `(left_contours, right_contours)` (`SPEC-013 §2.5.1`).
 #[must_use]
 pub fn compute_pair_optical_whitespace(
@@ -65,12 +97,8 @@ pub fn compute_pair_optical_whitespace(
     right_offset_x_upm: f64,
     cfg: &OpticalPairConfig,
 ) -> OpticalPairMetrics {
-    debug_assert!(left_advance_upm.is_finite() && right_offset_x_upm.is_finite());
-    let y0 = cfg.y_min_upm.min(cfg.y_max_upm);
-    let y1 = cfg.y_min_upm.max(cfg.y_max_upm);
-    let n = cfg.sample_count.max(OPTICAL_MIN_SAMPLE_COUNT);
-    let max_depth = cfg.max_cavity_depth_upm.abs();
-    let tan_italic = (cfg.italic_angle_deg * DEG_TO_RAD_F64).tan();
+    let (safe_left_adv, safe_right_off, y0, y1, n, max_depth, tan_italic) =
+        sanitize_optical_pair_params(left_advance_upm, right_offset_x_upm, cfg);
 
     let mut raw_rows: Vec<(f64, Option<f64>, Option<f64>)> = Vec::with_capacity(n);
     let mut global_l_max = f64::NEG_INFINITY;
@@ -84,7 +112,7 @@ pub fn compute_pair_optical_whitespace(
         let shear_dx = y * tan_italic;
         let l_hits = intersect_contours_at_horizontal_y(left_contours, -shear_dx, y);
         let r_hits =
-            intersect_contours_at_horizontal_y(right_contours, right_offset_x_upm - shear_dx, y);
+            intersect_contours_at_horizontal_y(right_contours, safe_right_off - shear_dx, y);
         let l_exit_raw = l_hits.last().copied();
         let r_entry_raw = r_hits.first().copied();
         if let Some(lx) = l_exit_raw {
@@ -104,10 +132,10 @@ pub fn compute_pair_optical_whitespace(
     }
 
     if !global_l_max.is_finite() {
-        global_l_max = left_advance_upm;
+        global_l_max = safe_left_adv;
     }
     if !global_r_min.is_finite() {
-        global_r_min = right_offset_x_upm;
+        global_r_min = safe_right_off;
     }
     if !min_clearance_upm.is_finite() {
         min_clearance_upm = global_r_min - global_l_max;

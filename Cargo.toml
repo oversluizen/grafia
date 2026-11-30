@@ -60,10 +60,6 @@ name = "visual_pixel_diff_tests"
 path = "tests/visual_pixel_diff_tests.rs"
 
 [[test]]
-name = "token_foundation_tests"
-path = "tests/token_foundation_tests.rs"
-
-[[test]]
 name = "egui_adapter_tests"
 path = "tests/egui_adapter_tests.rs"
 

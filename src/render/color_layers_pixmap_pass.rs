@@ -16,37 +16,19 @@ use crate::tokens::{AppearanceMode, GrafiaTheme};
 use kurbo::PathEl;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
-fn build_contours_ts_path(
-    contours: &[GlyphContour],
-    vp: &ViewportTransform,
-) -> Option<tiny_skia::Path> {
+#[rustfmt::skip]
+fn build_contours_ts_path(contours: &[GlyphContour], vp: &ViewportTransform) -> Option<tiny_skia::Path> {
     let mut pb = PathBuilder::new();
+    let sc = |p: kurbo::Point| vp.to_screen(FontPoint::new(p.x, p.y));
     for gc in contours {
-        if !gc.visible || gc.nodes.len() < 2 {
-            continue;
-        }
+        if !gc.visible || gc.nodes.len() < 2 { continue; }
         let bez = contour_to_bezpath_with_splines(&gc.nodes, gc.closed, 0.0, &[]);
         for el in bez.elements() {
             match *el {
-                PathEl::MoveTo(p) => {
-                    let s = vp.to_screen(FontPoint::new(p.x, p.y));
-                    pb.move_to(s.x.0, s.y.0);
-                }
-                PathEl::LineTo(p) => {
-                    let s = vp.to_screen(FontPoint::new(p.x, p.y));
-                    pb.line_to(s.x.0, s.y.0);
-                }
-                PathEl::QuadTo(p1, p2) => {
-                    let s1 = vp.to_screen(FontPoint::new(p1.x, p1.y));
-                    let s2 = vp.to_screen(FontPoint::new(p2.x, p2.y));
-                    pb.quad_to(s1.x.0, s1.y.0, s2.x.0, s2.y.0);
-                }
-                PathEl::CurveTo(p1, p2, p3) => {
-                    let s1 = vp.to_screen(FontPoint::new(p1.x, p1.y));
-                    let s2 = vp.to_screen(FontPoint::new(p2.x, p2.y));
-                    let s3 = vp.to_screen(FontPoint::new(p3.x, p3.y));
-                    pb.cubic_to(s1.x.0, s1.y.0, s2.x.0, s2.y.0, s3.x.0, s3.y.0);
-                }
+                PathEl::MoveTo(p) => pb.move_to(sc(p).x.0, sc(p).y.0),
+                PathEl::LineTo(p) => pb.line_to(sc(p).x.0, sc(p).y.0),
+                PathEl::QuadTo(p1, p2) => pb.quad_to(sc(p1).x.0, sc(p1).y.0, sc(p2).x.0, sc(p2).y.0),
+                PathEl::CurveTo(p1, p2, p3) => pb.cubic_to(sc(p1).x.0, sc(p1).y.0, sc(p2).x.0, sc(p2).y.0, sc(p3).x.0, sc(p3).y.0),
                 PathEl::ClosePath => pb.close(),
             }
         }
@@ -112,10 +94,20 @@ pub fn rasterize_color_sublayers_rgba(
     width: u32,
     height: u32,
 ) -> Vec<u8> {
+    rasterize_color_sublayers_rgba_with_bbox(sublayers, vp, width, height).0
+}
+
+fn rasterize_color_sublayers_rgba_with_bbox(
+    sublayers: &[CanvasColorSublayer],
+    vp: &ViewportTransform,
+    width: u32,
+    height: u32,
+) -> (Vec<u8>, Option<[u32; 4]>) {
     let w = width.max(1);
     let h = height.max(1);
     let mut out = vec![0_u8; (w * h * 4) as usize];
     let mut clip_mask: Option<Vec<u8>> = None;
+    let mut union_bbox: Option<[u32; 4]> = None;
 
     for sub in sublayers {
         if !sub.visible || sub.contours.is_empty() {
@@ -134,9 +126,18 @@ pub fn rasterize_color_sublayers_rgba(
             }
             continue;
         }
+        union_bbox = Some(match union_bbox {
+            Some([ux0, uy0, ux1, uy1]) => [
+                ux0.min(bbox[0]),
+                uy0.min(bbox[1]),
+                ux1.max(bbox[2]),
+                uy1.max(bbox[3]),
+            ],
+            None => bbox,
+        });
         composite_sublayer_into_rgba(&mut out, &cov, clip_mask.as_deref(), sub, vp, w, bbox);
     }
-    out
+    (out, union_bbox)
 }
 
 fn composite_sublayer_into_rgba(
@@ -222,38 +223,55 @@ pub fn paint_color_layers_pixmap_pass(pixmap: &mut Pixmap, state: &GrafiaCanvasS
         return;
     }
     let vp = state.active_slot_viewport();
-    let w = pixmap.width();
-    let h = pixmap.height();
+    let (w, h) = (pixmap.width(), pixmap.height());
     let eval_subs = state.evaluate_active_color_sublayers();
-    let overlay_rgba = rasterize_color_sublayers_rgba(&eval_subs, &vp, w, h);
-    blend_unmultiplied_rgba_onto_pixmap(pixmap, &overlay_rgba);
+    let (overlay_rgba, bbox_opt) = rasterize_color_sublayers_rgba_with_bbox(&eval_subs, &vp, w, h);
+    if let Some(bbox) = bbox_opt {
+        blend_unmultiplied_rgba_onto_pixmap_bbox(pixmap, &overlay_rgba, bbox);
+    }
 }
 
 pub(crate) fn blend_unmultiplied_rgba_onto_pixmap(pixmap: &mut Pixmap, overlay_rgba: &[u8]) {
+    let (w, h) = (pixmap.width(), pixmap.height());
+    blend_unmultiplied_rgba_onto_pixmap_bbox(pixmap, overlay_rgba, [0, 0, w, h]);
+}
+
+pub(crate) fn blend_unmultiplied_rgba_onto_pixmap_bbox(
+    pixmap: &mut Pixmap,
+    overlay_rgba: &[u8],
+    [x0, y0, x1, y1]: [u32; 4],
+) {
+    let w = pixmap.width() as usize;
     let data = pixmap.data_mut();
-    for (dst_pm, src) in data
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(overlay_rgba.as_chunks::<4>().0.iter())
-    {
-        if src[3] == 0 {
+    for py in (y0 as usize)..(y1 as usize) {
+        let row_start = (py * w + (x0 as usize)) * 4;
+        let row_end = (py * w + (x1 as usize)) * 4;
+        let (Some(dst_slice), Some(src_slice)) = (
+            data.get_mut(row_start..row_end),
+            overlay_rgba.get(row_start..row_end),
+        ) else {
             continue;
+        };
+        for (dst_pm, src) in dst_slice
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(src_slice.as_chunks::<4>().0.iter())
+        {
+            if src[3] == 0 {
+                continue;
+            }
+            let sa = f64::from(src[3]) / BYTE_MAX_F64;
+            let inv_sa = 1.0 - sa;
+            for c in 0..3 {
+                dst_pm[c] = (f64::from(src[c]) * sa + f64::from(dst_pm[c]) * inv_sa)
+                    .round()
+                    .clamp(0.0, BYTE_MAX_F64) as u8;
+            }
+            dst_pm[3] = (f64::from(src[3]) + f64::from(dst_pm[3]) * inv_sa)
+                .round()
+                .clamp(0.0, BYTE_MAX_F64) as u8;
         }
-        let sa = f64::from(src[3]) / BYTE_MAX_F64;
-        let inv_sa = 1.0 - sa;
-        dst_pm[0] = (f64::from(src[0]) * sa + f64::from(dst_pm[0]) * inv_sa)
-            .round()
-            .clamp(0.0, BYTE_MAX_F64) as u8;
-        dst_pm[1] = (f64::from(src[1]) * sa + f64::from(dst_pm[1]) * inv_sa)
-            .round()
-            .clamp(0.0, BYTE_MAX_F64) as u8;
-        dst_pm[2] = (f64::from(src[2]) * sa + f64::from(dst_pm[2]) * inv_sa)
-            .round()
-            .clamp(0.0, BYTE_MAX_F64) as u8;
-        dst_pm[3] = (f64::from(src[3]) + f64::from(dst_pm[3]) * inv_sa)
-            .round()
-            .clamp(0.0, BYTE_MAX_F64) as u8;
     }
 }
 
@@ -357,48 +375,17 @@ pub fn render_colored_thumbnail(
     out
 }
 
-fn compute_thumbnail_viewport(
-    state: &GrafiaCanvasState,
-    width: u32,
-    height: u32,
-) -> ViewportTransform {
-    let mut min_x = f64::INFINITY;
-    let mut max_x = f64::NEG_INFINITY;
-    let mut min_y = f64::INFINITY;
-    let mut max_y = f64::NEG_INFINITY;
-    for gc in state
-        .glyph
-        .contours
-        .iter()
-        .chain(state.color_sublayers.iter().flat_map(|s| s.contours.iter()))
-    {
-        for n in &gc.nodes {
-            min_x = min_x.min(n.point.x.0);
-            max_x = max_x.max(n.point.x.0);
-            min_y = min_y.min(n.point.y.0);
-            max_y = max_y.max(n.point.y.0);
-        }
+#[rustfmt::skip]
+fn compute_thumbnail_viewport(state: &GrafiaCanvasState, width: u32, height: u32) -> ViewportTransform {
+    let (mut min_x, mut max_x, mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for n in state.glyph.contours.iter().chain(state.color_sublayers.iter().flat_map(|s| s.contours.iter())).flat_map(|gc| &gc.nodes) {
+        (min_x, max_x, min_y, max_y) = (min_x.min(n.point.x.0), max_x.max(n.point.x.0), min_y.min(n.point.y.0), max_y.max(n.point.y.0));
     }
     if !min_x.is_finite() {
-        min_x = 0.0;
-        max_x = state.glyph.width.max(THUMBNAIL_MIN_SPAN_UPM);
-        min_y = state.metrics.descender;
-        max_y = state.metrics.ascender;
+        (min_x, max_x, min_y, max_y) = (0.0, state.glyph.width.max(THUMBNAIL_MIN_SPAN_UPM), state.metrics.descender, state.metrics.ascender);
     }
-    let span_x = (max_x - min_x).max(THUMBNAIL_MIN_SPAN_UPM);
-    let span_y = (max_y - min_y).max(THUMBNAIL_MIN_SPAN_UPM);
-    let pad = 1.0 - 2.0 * THUMBNAIL_PADDING_FRAC;
-    let zoom_x = (f64::from(width) * pad) / span_x;
-    let zoom_y = (f64::from(height) * pad) / span_y;
-    let zoom = (zoom_x.min(zoom_y) as f32).max(MIN_VIEWPORT_ZOOM);
-    let cx = 0.5 * (min_x + max_x);
-    let cy = 0.5 * (min_y + max_y);
-    ViewportTransform {
-        upm: state.viewport.upm.max(1),
-        zoom,
-        pan_offset: ScreenPoint::new(
-            0.5 * (width as f32) - (cx as f32) * zoom,
-            0.5 * (height as f32) + (cy as f32) * zoom,
-        ),
-    }
+    let (span_x, span_y, pad) = ((max_x - min_x).max(THUMBNAIL_MIN_SPAN_UPM), (max_y - min_y).max(THUMBNAIL_MIN_SPAN_UPM), 1.0 - 2.0 * THUMBNAIL_PADDING_FRAC);
+    let zoom = (((f64::from(width) * pad) / span_x).min((f64::from(height) * pad) / span_y) as f32).max(MIN_VIEWPORT_ZOOM);
+    let (cx, cy) = (0.5 * (min_x + max_x), 0.5 * (min_y + max_y));
+    ViewportTransform { upm: state.viewport.upm.max(1), zoom, pan_offset: ScreenPoint::new(0.5 * (width as f32) - (cx as f32) * zoom, 0.5 * (height as f32) + (cy as f32) * zoom) }
 }

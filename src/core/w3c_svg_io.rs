@@ -41,32 +41,22 @@ fn valid_pt(p: Point) -> bool {
         && p.y.abs() <= ICON_STUDIO_MAX_COORD_ABS_UPM
 }
 
+#[rustfmt::skip]
 fn push_cubic_nodes(nodes: &mut Vec<Node>, next_nid: &mut u64, c1: Point, c2: Point, p3: Point) {
-    for (pt, nt) in [
-        (c1, NodeType::OffCurve),
-        (c2, NodeType::OffCurve),
-        (p3, NodeType::Corner),
-    ] {
-        let id = NodeId(*next_nid);
+    for (pt, nt) in [(c1, NodeType::OffCurve), (c2, NodeType::OffCurve), (p3, NodeType::Corner)] {
+        nodes.push(Node::new(NodeId(*next_nid), pt.x, pt.y, nt));
         *next_nid += 1;
-        nodes.push(Node::new(id, pt.x, pt.y, nt));
     }
 }
 
-fn flush_subpath_contour(
-    nodes: &mut Vec<Node>,
-    closed: &mut bool,
-    next_cid: &mut usize,
-    out: &mut Vec<GlyphContour>,
-) {
+#[rustfmt::skip]
+fn flush_subpath_contour(nodes: &mut Vec<Node>, closed: &mut bool, next_cid: &mut usize, out: &mut Vec<GlyphContour>) {
     if nodes.len() >= 2 {
         let mut c = GlyphContour::new(ContourId(*next_cid), std::mem::take(nodes));
         c.closed = *closed;
         *next_cid += 1;
         out.push(c);
-    } else {
-        nodes.clear();
-    }
+    } else { nodes.clear(); }
     *closed = false;
 }
 
@@ -227,6 +217,9 @@ fn parse_shape_node_contours(
             ) {
                 for n in &mut c.nodes {
                     let p = aff * Point::new(n.point.x.0, n.point.y.0);
+                    if !valid_pt(p) {
+                        return Err("Legacy SVG node coordinate out of bounds".into());
+                    }
                     n.point = FontPoint::new(p.x, p.y);
                 }
                 *next_cid += 1;

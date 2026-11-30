@@ -107,7 +107,6 @@ pub fn apply_trowel_brush_in_contours(
     fit_tolerance_upm: f64,
     next_node_id: &mut u64,
 ) -> bool {
-    debug_assert!(radius_upm.is_finite() && fit_tolerance_upm.is_finite());
     if !radius_upm.is_finite() || radius_upm <= 0.0 || !fit_tolerance_upm.is_finite() {
         return false;
     }
@@ -318,7 +317,6 @@ pub fn apply_cleaner_brush_in_contours(
     radius_upm: f64,
     max_loop_area_upm2: f64,
 ) -> bool {
-    debug_assert!(radius_upm.is_finite() && max_loop_area_upm2.is_finite());
     if !radius_upm.is_finite() || radius_upm <= 0.0 || !max_loop_area_upm2.is_finite() {
         return false;
     }

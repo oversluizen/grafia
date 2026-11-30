@@ -258,3 +258,5 @@ pub const MAX_SVG_SUBLAYERS: usize = 256;
 pub const MAX_SVG_CONTOUR_NODES: usize = 4096;
 pub const MAX_SVG_TOTAL_NODES: usize = 16_384;
 pub const MAX_UNDO_HISTORY_LEN: usize = 256;
+pub const MAX_AUTOTRACE_IMAGE_DIM_PX: u32 = 2048;
+pub const SCALE_MAX_FACTOR: f64 = 100.0;

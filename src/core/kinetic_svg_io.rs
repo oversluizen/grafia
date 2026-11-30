@@ -12,8 +12,9 @@ use crate::core::glyph_model::{ContourId, GlyphContour};
 use crate::core::icon_color_modes::{DrawDirection, SymbolHierarchyLevel};
 use crate::core::icon_studio::SymbolLayerTag;
 use crate::core::math_consts::{
-    ICON_STUDIO_MAX_COORD_ABS_UPM, KNOCKOUT_MARGIN_MAX_UPM, RADIAL_SYMMETRY_MAX_FOLDS,
-    SVG_BYTE_MAX_F32, SVG_CUBIC_ARGS_LEN, SVG_DEFAULT_FILL_RGBA,
+    ICON_STUDIO_MAX_COORD_ABS_UPM, KNOCKOUT_MARGIN_MAX_UPM, MAX_SVG_CONTOUR_NODES,
+    MAX_SVG_TOTAL_NODES, RADIAL_SYMMETRY_MAX_FOLDS, SVG_BYTE_MAX_F32, SVG_CUBIC_ARGS_LEN,
+    SVG_DEFAULT_FILL_RGBA,
 };
 use crate::core::selection_info::AnchorId;
 use crate::core::w3c_svg_defs::node_attr_or_style;
@@ -90,10 +91,15 @@ pub(crate) fn parse_legacy_kinetic_path_d(
     let mut tokens = normalized.split_whitespace();
     let mut nodes = Vec::new();
     let mut closed = false;
-    let mut push_node = |x: f64, y: f64, nt: NodeType| {
+    let mut push_node = |x: f64, y: f64, nt: NodeType| -> Result<(), String> {
         let id = NodeId(*next_nid);
         *next_nid += 1;
         nodes.push(Node::new(id, x, y, nt));
+        if nodes.len() > MAX_SVG_CONTOUR_NODES || (*next_nid as usize) > MAX_SVG_TOTAL_NODES {
+            Err("SVG path exceeds maximum node count".into())
+        } else {
+            Ok(())
+        }
     };
     while let Some(tok) = tokens.next() {
         match tok {
@@ -107,21 +113,21 @@ pub(crate) fn parse_legacy_kinetic_path_d(
                     "O" => NodeType::OffCurve,
                     _ => NodeType::Corner,
                 };
-                push_node(x, y, nt);
+                push_node(x, y, nt)?;
             }
             "C" | "CS" => {
                 let mut coords = [0.0_f64; SVG_CUBIC_ARGS_LEN];
                 for val in &mut coords {
                     *val = next_valid_coord(&mut tokens)?;
                 }
-                push_node(coords[0], coords[1], NodeType::OffCurve);
-                push_node(coords[2], coords[3], NodeType::OffCurve);
+                push_node(coords[0], coords[1], NodeType::OffCurve)?;
+                push_node(coords[2], coords[3], NodeType::OffCurve)?;
                 let end_nt = if tok == "CS" {
                     NodeType::Smooth
                 } else {
                     NodeType::Corner
                 };
-                push_node(coords[4], coords[5], end_nt);
+                push_node(coords[4], coords[5], end_nt)?;
             }
             "Z" | "z" => closed = true,
             _ => return Err(format!("Unsupported legacy SVG path command: {tok}")),

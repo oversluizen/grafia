@@ -76,16 +76,19 @@ fn collect_hobby_spans(
         if !s_hobby && !e_hobby {
             continue;
         }
-        let alpha = match nodes[s_idx].node_type {
-            NodeType::HobbyStar { tension_out, .. } => {
-                tension_out.clamp(HOBBY_TENSION_MIN, HOBBY_TENSION_MAX)
+        let sanitize_t = |t: f64| {
+            if t.is_finite() {
+                t.clamp(HOBBY_TENSION_MIN, HOBBY_TENSION_MAX)
+            } else {
+                HOBBY_TENSION_DEFAULT
             }
+        };
+        let alpha = match nodes[s_idx].node_type {
+            NodeType::HobbyStar { tension_out, .. } => sanitize_t(tension_out),
             _ => HOBBY_TENSION_DEFAULT,
         };
         let beta = match nodes[e_idx].node_type {
-            NodeType::HobbyStar { tension_in, .. } => {
-                tension_in.clamp(HOBBY_TENSION_MIN, HOBBY_TENSION_MAX)
-            }
+            NodeType::HobbyStar { tension_in, .. } => sanitize_t(tension_in),
             _ => HOBBY_TENSION_DEFAULT,
         };
         let p_start = Point::new(nodes[s_idx].point.x.0, nodes[s_idx].point.y.0);

@@ -111,7 +111,9 @@ pub fn servo_translate_node_in_contours(
     node_id: NodeId,
     delta: FontPoint,
 ) -> bool {
-    debug_assert!(delta.x.0.is_finite() && delta.y.0.is_finite());
+    if !delta.x.0.is_finite() || !delta.y.0.is_finite() {
+        return false;
+    }
     for (c_idx, nodes) in contours.iter_mut().enumerate() {
         let closed = closed_flags.get(c_idx).copied().unwrap_or(true);
         let Some(target_idx) = nodes
@@ -195,7 +197,9 @@ pub fn power_nudge_contours(
     selected_nodes: &[NodeId],
     delta: FontPoint,
 ) -> bool {
-    debug_assert!(delta.x.0.is_finite() && delta.y.0.is_finite());
+    if !delta.x.0.is_finite() || !delta.y.0.is_finite() {
+        return false;
+    }
     if selected_nodes.is_empty()
         || (delta.x.0.abs() <= SOLVER_DET_EPSILON && delta.y.0.abs() <= SOLVER_DET_EPSILON)
     {

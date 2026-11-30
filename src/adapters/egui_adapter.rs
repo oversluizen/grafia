@@ -206,8 +206,12 @@ impl GrafiaCanvasState {
     }
 
     pub fn scale_by_factor(&mut self, sx: f64, sy: f64) -> bool {
-        if sx.abs() <= crate::tokens::SCALE_MIN_FACTOR
+        if !sx.is_finite()
+            || !sy.is_finite()
+            || sx.abs() <= crate::tokens::SCALE_MIN_FACTOR
             || sy.abs() <= crate::tokens::SCALE_MIN_FACTOR
+            || sx.abs() > crate::core::math_consts::SCALE_MAX_FACTOR
+            || sy.abs() > crate::core::math_consts::SCALE_MAX_FACTOR
         {
             return false;
         }
@@ -219,6 +223,9 @@ impl GrafiaCanvasState {
     }
 
     pub fn rotate_by_degrees(&mut self, angle_deg: f64) -> bool {
+        if !angle_deg.is_finite() {
+            return false;
+        }
         let clamped = angle_deg.clamp(
             -crate::tokens::FULL_CIRCLE_DEG_F64,
             crate::tokens::FULL_CIRCLE_DEG_F64,
@@ -232,7 +239,7 @@ impl GrafiaCanvasState {
     }
 
     pub fn slant_by_degrees(&mut self, angle_deg: f64, horizontal: bool) -> bool {
-        if angle_deg.abs() > crate::tokens::SLANT_MAX_ANGLE_DEG {
+        if !angle_deg.is_finite() || angle_deg.abs() > crate::tokens::SLANT_MAX_ANGLE_DEG {
             return false;
         }
         let p = self.resolve_transform_origin();

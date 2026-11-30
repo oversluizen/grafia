@@ -4,7 +4,7 @@
 use crate::core::canvas_entities::CanvasBackgroundImage;
 use crate::core::math_consts::{
     BYTE_MAX_F64, HOMOGRAPHY_DENOM_EPS, HOMOGRAPHY_SYSTEM_DIM, LUMA_BLUE_COEFF, LUMA_GREEN_COEFF,
-    LUMA_RED_COEFF,
+    LUMA_RED_COEFF, MAX_AUTOTRACE_IMAGE_DIM_PX,
 };
 use crate::core::spline_support::solve_linear_system;
 
@@ -26,8 +26,12 @@ pub(crate) fn extract_cropped_luma(
         .unwrap_or([0, 0, img.width_px, img.height_px]);
     let cx = rx.min(img.width_px.saturating_sub(1));
     let cy = ry.min(img.height_px.saturating_sub(1));
-    let cw = rw.min(img.width_px.saturating_sub(cx));
-    let ch = rh.min(img.height_px.saturating_sub(cy));
+    let cw = rw
+        .min(img.width_px.saturating_sub(cx))
+        .min(MAX_AUTOTRACE_IMAGE_DIM_PX);
+    let ch = rh
+        .min(img.height_px.saturating_sub(cy))
+        .min(MAX_AUTOTRACE_IMAGE_DIM_PX);
     if cw < 2 || ch < 2 {
         return None;
     }

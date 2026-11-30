@@ -107,17 +107,18 @@ pub struct CachedGlyphThumbnail {
 
 #[rustfmt::skip]
 fn glyph_geometry_fnv1a(g: &Glyph) -> u64 {
-    let mut bytes = Vec::with_capacity(16 + g.contours.len() * 64);
-    bytes.extend_from_slice(&g.width.to_bits().to_le_bytes());
-    bytes.extend_from_slice(&g.height.to_bits().to_le_bytes());
+    let mut hash = 14_695_981_039_346_656_037_u64;
+    let mut feed = |bytes: &[u8]| hash = bytes.iter().fold(hash, |h, &b| (h ^ u64::from(b)).wrapping_mul(1_099_511_628_211));
+    feed(&g.width.to_bits().to_le_bytes());
+    feed(&g.height.to_bits().to_le_bytes());
     for c in &g.contours {
-        bytes.push(u8::from(c.closed));
+        feed(&[u8::from(c.closed)]);
         for n in &c.nodes {
-            bytes.extend_from_slice(&n.point.x.0.to_bits().to_le_bytes());
-            bytes.extend_from_slice(&n.point.y.0.to_bits().to_le_bytes());
+            feed(&n.point.x.0.to_bits().to_le_bytes());
+            feed(&n.point.y.0.to_bits().to_le_bytes());
         }
     }
-    super::studio_persistence_io::fnv1a_64_checksum(&bytes)
+    hash
 }
 
 #[rustfmt::skip]

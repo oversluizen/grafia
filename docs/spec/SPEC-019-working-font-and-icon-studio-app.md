@@ -180,3 +180,26 @@ flowchart LR
   - Voegt `tests/input_clipping_tests.rs` samen in `tests/egui_adapter_tests.rs` en `tests/shape_locator_tests.rs` in `tests/preview_canvas_panel_tests.rs` (-2 extra Cargo test-link-binaries).
   - Splitst de single-line multi-statement regel in `tests/v080_autotrace_prefs_parity/mod.rs:100` zodat `mypka-cli.exe esloc` 0 single-line cramming waarschuwingen over de gehele repo meldt.
   - Houdt alle in-memory pixel-delta en frame-integriteitsassertions in `tests/wireframe_bezier_render_tests.rs` en `tests/preview_canvas_panel_tests.rs` 100% actief, maar schrijft de 36 PNG's + GIF alleen naar schijf wanneer `GRAFIA_WRITE_VISUAL_ARTIFACTS` gezet is of de output-map nog leeg is.
+
+---
+
+### Fase 12 — Core Boundary Sanitization, Legacy Kinetic SVG Caps, Zero-Alloc FNV-1a & Full-Codebase `arbtest` Torture-Suite (`M12.1` – `M12.5`) — `[ ] IN UITVOERING`
+- **`M12.1` — Core Library Finite-Geometry & Transform Sanitization + Legacy Kinetic SVG Node/Affine Caps (`src/adapters/snapshot_ops.rs`, `src/adapters/invariants.rs`, `src/adapters/egui_adapter.rs`, `src/core/kinetic_svg_io.rs`, `src/core/w3c_svg_io.rs`):**
+  - `scale_by_factor(sx, sy)`, `rotate_by_degrees(angle_deg)` en `slant_by_degrees(angle_deg, horizontal)` (`src/adapters/egui_adapter.rs`) weigeren direct elke niet-eindige (`!is_finite()`) invoer en retourneren `false` zonder contouren met `NaN`/`Infinity` te vergiftigen.
+  - `validate_contour_and_node_invariants` en `validate_color_layers_and_reference_frame` (`src/adapters/invariants.rs`) valideren dat elke knoopcoördinaat (`node.point.x.0`, `node.point.y.0`) in hoofdcontouren én `color_sublayers` eindig (`is_finite()`) en binnen `[-ICON_STUDIO_MAX_COORD_ABS_UPM, +ICON_STUDIO_MAX_COORD_ABS_UPM]` is, en `sanitize_loaded_glyph_contours` (`src/adapters/snapshot_ops.rs`) en `sanitize_loaded_color_sublayer` (`src/adapters/document_scene_ops.rs`) clampen externe niet-eindige of buitengrens-coördinaten bij `load_glyph` / `load_document_scene`.
+  - `parse_legacy_kinetic_path_d` (`src/core/kinetic_svg_io.rs`) en de legacy-route in `parse_shape_node_contours` (`src/core/w3c_svg_io.rs`) handhaven net als `bezpath_to_contours` de limieten `MAX_SVG_CONTOUR_NODES = 4096` en `MAX_SVG_TOTAL_NODES = 16_384` én controleren `valid_pt(p)` ná vermenigvuldiging met de geaccumuleerde affiene matrix `aff`.
+- **`M12.2` — Auto-Trace Image-Dimension Ceiling (`MAX_AUTOTRACE_IMAGE_DIM_PX = 2048`) & $O(1)$ Selectie-Lookup in `boolean_ops` (`src/core/auto_trace_homography.rs`, `src/core/boolean_ops.rs`):**
+  - `extract_cropped_luma` (`src/core/auto_trace_homography.rs`) begrenst het getraceerde crop-venster op `MAX_AUTOTRACE_IMAGE_DIM_PX = 2048` zodat `sat_sum`/`sat_sq` in `compute_adaptive_sauvola_field` nooit tot onbegrensde heap-allocaties kunnen leiden.
+  - `remove_overlap_in_contours` (`src/core/boolean_ops.rs`) gebruikt $O(1)$ set-/binary-lookups voor `selected_nodes` en `selected_closed`.
+- **`M12.3` — Bounding-Box-Scoped `blend_unmultiplied_rgba_onto_pixmap_bbox` & Zero-Allocation `glyph_geometry_fnv1a` (`src/render/color_layers_pixmap_pass.rs`, `examples/demo_host_shell/studio_project_ui.rs`):**
+  - `paint_color_layers_pixmap_pass` houdt de unie-bounding-box `[x0, y0, x1, y1]` over alle zichtbare sublagen bij en blendt uitsluitend de actieve sub-rechthoek op het `Pixmap` in plaats van alle 4K pixels te scannen.
+  - `glyph_geometry_fnv1a` (`examples/demo_host_shell/studio_project_ui.rs`) berekent de 64-bit FNV-1a geometrie-hash rechtstreeks in een `u64` accumulator met `0` bytes heap-allocatie.
+- **`M12.4` — Laatste v0.10/M3/M4 Test-Target Consolidatie (`token_foundation_tests`, `curve_manipulation_tests`, `wireframe_bezier_render_tests`) (`Cargo.toml`, `tests/`):**
+  - Consolideert `tests/token_foundation_tests.rs` in `tests/v010_core_canvas_tests.rs`, `tests/curve_manipulation_tests.rs` in `tests/adversarial_m3_tests.rs`, en `tests/wireframe_bezier_render_tests.rs` in `tests/adversarial_m4_headless_tests.rs` met 100% behoud van alle test-assertions (-3 losse Cargo test-link-targets).
+- **`M12.5` — Extreme Multi-Domain `arbtest` Full-Codebase Torture-Suite (`tc_maturity_017` & `tc_maturity_018_extreme_full_codebase_arbtest_torture_suite` in `tests/v091_senior_maturity_tests.rs`):**
+  - Onderwerpt de volledige codebase aan een deterministische, multi-domein `arbtest` martelbank over:
+    1. **IEEE-754 Float Extremes & Affine/Spline/CAGD Solvers** (`NaN`, `±Inf`, `±1e250`, Hobby/Euler splines, $G^2$/$G^3$ harmonisatie, `scale_by_factor`, `rotate_by_degrees`, `slant_by_degrees`, `power_nudge`, `servo_translate`);
+    2. **Topologische & Booleaanse Path-Engines** (`remove_overlap`, `subtract`, `intersect`, `ShapeBuilder` Merge/Erase, `Knife`, `SmartCornerSpec`, `VariableWidthStrokeSpec`, `RadialSymmetrySpec`, `KnockoutHalo`);
+    3. **Adversariële W3C/Kinetic SVG & `.grafia.json` / `CanvasDocumentScene` Parser/Serializer Fuzzing** (diepe `<g>`-bomen, legacy `CS`/`O`/`S`-paden met extreme `transform`, XSS-strings in laagnamen, bit-flips en `NaN`-injectie in `.grafia.json`);
+    4. **Alle 20 `CanvasTool`s × In-Flight Drag Rollback × Ring-Buffered Undo/Redo Time-Travel × `Glyphs4Typography` Surface-Lock**;
+    5. **Headless Rasterizers (`tiny-skia`, `COLRv1` Gradients/Bitmaps/Masks, `vitrea` Liquid Glass & Sauvola Auto-Trace)**.

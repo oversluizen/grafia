@@ -362,6 +362,19 @@ impl GrafiaCanvasState {
 fn sanitize_loaded_color_sublayer(
     mut sub: crate::core::CanvasColorSublayer,
 ) -> crate::core::CanvasColorSublayer {
+    let max_c = crate::core::math_consts::ICON_STUDIO_MAX_COORD_ABS_UPM;
+    for n in sub.contours.iter_mut().flat_map(|c| &mut c.nodes) {
+        n.point.x.0 = if n.point.x.0.is_finite() {
+            n.point.x.0.clamp(-max_c, max_c)
+        } else {
+            0.0
+        };
+        n.point.y.0 = if n.point.y.0.is_finite() {
+            n.point.y.0.clamp(-max_c, max_c)
+        } else {
+            0.0
+        };
+    }
     sub.opacity = if sub.opacity.is_finite() {
         sub.opacity.clamp(0.0, 1.0)
     } else {

@@ -271,17 +271,18 @@ pub fn remove_overlap_in_contours(
     selected_nodes: &[NodeId],
     next_node_id: &mut u64,
 ) -> bool {
+    let sel_set: std::collections::HashSet<NodeId> = selected_nodes.iter().copied().collect();
     let selected_closed: Vec<usize> = (0..contours.len())
         .filter(|&i| {
             closed_flags.get(i).copied().unwrap_or(true)
-                && contours[i].iter().any(|n| selected_nodes.contains(&n.id))
+                && contours[i].iter().any(|n| sel_set.contains(&n.id))
         })
         .collect();
     let use_subset = selected_closed.len() >= 2;
     let active_indices: Vec<usize> = (0..contours.len())
         .filter(|&i| {
             closed_flags.get(i).copied().unwrap_or(true)
-                && (!use_subset || selected_closed.contains(&i))
+                && (!use_subset || selected_closed.binary_search(&i).is_ok())
         })
         .collect();
     if active_indices.is_empty() {

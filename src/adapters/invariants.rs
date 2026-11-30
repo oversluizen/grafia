@@ -4,40 +4,28 @@ use crate::adapters::state::GrafiaCanvasState;
 use crate::core::NodeType;
 use crate::interaction::PenToolState;
 
+#[rustfmt::skip]
+fn is_node_coord_valid(n: &crate::core::Node) -> bool {
+    let m = crate::core::math_consts::ICON_STUDIO_MAX_COORD_ABS_UPM;
+    n.point.x.0.is_finite() && n.point.y.0.is_finite() && n.point.x.0.abs() <= m && n.point.y.0.abs() <= m
+}
+
 impl GrafiaCanvasState {
-    fn validate_contour_and_node_invariants(
-        &self,
-    ) -> Result<std::collections::HashSet<crate::core::NodeId>, String> {
-        if self.contours.len() != self.paths.len() {
-            return Err("Invariant violated: contours.len() != paths.len()".into());
-        }
-        if self.contours.len() != self.glyph.contours.len() {
-            return Err("Invariant violated: contours.len() != glyph.contours.len()".into());
-        }
+    #[rustfmt::skip]
+    fn validate_contour_and_node_invariants(&self) -> Result<std::collections::HashSet<crate::core::NodeId>, String> {
+        if self.contours.len() != self.paths.len() { return Err("Invariant violated: contours.len() != paths.len()".into()); }
+        if self.contours.len() != self.glyph.contours.len() { return Err("Invariant violated: contours.len() != glyph.contours.len()".into()); }
         let pen_idle = self.pen_state == PenToolState::Idle;
         let mut all_ids = std::collections::HashSet::new();
-        for (idx, (contour, glyph_contour)) in self
-            .contours
-            .iter()
-            .zip(self.glyph.contours.iter())
-            .enumerate()
-        {
+        for (idx, (contour, glyph_contour)) in self.contours.iter().zip(self.glyph.contours.iter()).enumerate() {
             let closed = self.is_contour_closed(idx);
-            if closed != glyph_contour.closed {
-                return Err(format!(
-                    "Invariant violated: contour[{idx}] closed mismatch"
-                ));
-            }
+            if closed != glyph_contour.closed { return Err(format!("Invariant violated: contour[{idx}] closed mismatch")); }
             if contour.len() != glyph_contour.nodes.len() || contour != &glyph_contour.nodes {
                 return Err(format!("Invariant violated: contours[{idx}] out of sync"));
             }
             for node in contour {
-                if !all_ids.insert(node.id) {
-                    return Err(format!(
-                        "Invariant violated: duplicate NodeId {:?}",
-                        node.id
-                    ));
-                }
+                if !is_node_coord_valid(node) { return Err(format!("Invariant violated: non-finite node coordinate in contour[{idx}]")); }
+                if !all_ids.insert(node.id) { return Err(format!("Invariant violated: duplicate NodeId {:?}", node.id)); }
             }
             Self::validate_single_contour_topology(idx, contour, closed, pen_idle)?;
         }
@@ -250,6 +238,16 @@ impl GrafiaCanvasState {
                 return Err(format!(
                     "Invariant violated: color_sublayers[{idx}].opacity ({}) out of [0.0, 1.0]",
                     sub.opacity
+                ));
+            }
+            if !sub
+                .contours
+                .iter()
+                .flat_map(|c| &c.nodes)
+                .all(is_node_coord_valid)
+            {
+                return Err(format!(
+                    "Invariant violated: non-finite node coordinate in color_sublayers[{idx}]"
                 ));
             }
             if let Some(stops) = crate::core::gradient_stops_slice(&sub.paint) {

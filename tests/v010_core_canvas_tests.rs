@@ -16,7 +16,7 @@ use grafia::core::{
 };
 use grafia::interaction::{CommandHistory, GlyphSnapshot, PenToolState};
 use grafia::render::{PreviewFilledProjection, ProjectedNode, ShapeThumbnailProjection};
-use grafia::tokens::GrafiaTheme;
+use grafia::tokens::{hex_to_color32, GlyphAGoldenMaster, GrafiaTheme};
 use kurbo::{BezPath, Shape};
 use rstest::rstest;
 use std::sync::Arc;
@@ -450,4 +450,90 @@ fn test_12_cold_start_smoke_and_zero_idle_repaint_leak() {
             }
         }
     }
+}
+
+#[test]
+fn test_13_consolidated_token_foundation_hex_utf8_and_glyph_a_golden_master() {
+    let theme = GrafiaTheme::sonoma_default();
+    assert_eq!(
+        theme.edit_canvas.corner_node_color32(),
+        egui::Color32::from_rgb(0x2B, 0x78, 0xE4)
+    );
+    assert_eq!(
+        theme.edit_canvas.smooth_node_color32(),
+        egui::Color32::from_rgb(0x3C, 0xAD, 0x66)
+    );
+    assert_eq!(
+        theme.edit_canvas.bcp_handle_color32(),
+        egui::Color32::from_rgb(0x8C, 0x68, 0x45)
+    );
+    assert_eq!(
+        theme.edit_canvas.bcp_line_color32(),
+        egui::Color32::from_rgb(0xB4, 0x9A, 0x80)
+    );
+    assert_eq!(
+        theme.edit_canvas.selected_glow_color32(),
+        egui::Color32::from_rgb(0x00, 0x7A, 0xFF)
+    );
+    assert_eq!(
+        theme.edit_canvas.rubberband_fill_color32(),
+        egui::Color32::from_rgba_unmultiplied(0x00, 0x7A, 0xFF, 0x26)
+    );
+    assert_eq!(
+        theme.preview_canvas.fill_color32(),
+        egui::Color32::from_rgb(0x00, 0x00, 0x00)
+    );
+    assert_eq!(
+        theme.shape_canvas.accent_selection_color32(),
+        egui::Color32::from_rgb(0x00, 0x7A, 0xFF)
+    );
+
+    assert_eq!(
+        hex_to_color32("#FFF"),
+        egui::Color32::from_rgb(255, 255, 255)
+    );
+    assert_eq!(
+        hex_to_color32("#1234"),
+        egui::Color32::from_rgba_unmultiplied(0x11, 0x22, 0x33, 0x44)
+    );
+    assert_eq!(
+        hex_to_color32("##2B78E4"),
+        egui::Color32::from_rgb(0x2B, 0x78, 0xE4)
+    );
+    assert_eq!(
+        hex_to_color32("#007AFF26"),
+        egui::Color32::from_rgba_unmultiplied(0x00, 0x7A, 0xFF, 0x26)
+    );
+    for invalid in [
+        "", "   ", "#", "1", "#12", "#12345", "#1234567", "#GGGGGG", "€", "#😀", "aébcd", "🦀",
+        "\0\0\0",
+    ] {
+        assert_eq!(hex_to_color32(invalid), egui::Color32::from_rgb(0, 0, 0));
+    }
+
+    let master = GlyphAGoldenMaster::load();
+    assert_eq!(
+        (
+            master.glyphname.as_str(),
+            master.upm,
+            master.width,
+            master.outer_contour.len(),
+            master.inner_counter.len()
+        ),
+        ("A", 1000, 700.0, 8, 3)
+    );
+    let outer_pts: Vec<FontPoint> = master
+        .outer_contour
+        .iter()
+        .map(|pt| FontPoint::new(pt.x, pt.y))
+        .collect();
+    let inner_pts: Vec<FontPoint> = master
+        .inner_counter
+        .iter()
+        .map(|pt| FontPoint::new(pt.x, pt.y))
+        .collect();
+    assert_relative_eq!(compute_signed_area(&outer_pts), -203_200.0, epsilon = 1e-4);
+    assert_relative_eq!(compute_signed_area(&inner_pts), 23_400.0, epsilon = 1e-4);
+    assert!(serde_json::from_str::<GrafiaTheme>(r#"{"theme_name":"Incomplete"}"#).is_err());
+    assert!(serde_json::from_str::<GlyphAGoldenMaster>(r#"{"glyphname":"A"}"#).is_err());
 }

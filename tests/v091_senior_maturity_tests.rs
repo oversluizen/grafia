@@ -1,3 +1,5 @@
+#![allow(clippy::too_many_lines, clippy::cognitive_complexity)]
+
 //! Normative Verification Suite for `SPEC-014` (`grafia v0.9.1` — Senior Architectural Maturity).
 //! Covers `TC-MATURITY-001`..`TC-MATURITY-010`.
 
@@ -1120,4 +1122,513 @@ fn tc_maturity_016_fase11_bg_image_bounds_svg_node_cap_bundle_nan_and_history_ca
         undo_count, 256,
         "M11.3: CommandHistory must cap undo_stack at MAX_UNDO_HISTORY_LEN (256) per NASA JPL Rule 3"
     );
+}
+
+#[test]
+fn tc_maturity_017_fase12_core_nan_guards_legacy_svg_caps_and_extreme_arbtest_torture_suite() {
+    use grafia::adapters::{
+        rasterize_canvas_subregion, CanvasSurfaceProfile, CanvasTool, CanvasViewMode,
+    };
+    use grafia::core::{
+        compute_radial_symmetry_contours, compute_shape_builder_regions,
+        evaluate_hobby_chain_to_cubics, evaluate_smart_corner_contours,
+        evaluate_variable_width_at_t, export_kinetic_symbol_svg, import_w3c_icon_svg,
+        intersect_contours, remove_overlap_in_contours, subtract_contours, trace_background_image,
+        AutoTraceConfig, AutoTraceThresholdMode, CanvasColorSublayer, ColorLayerPaint, ContourId,
+        FontPoint, GradientSpread, GradientStop, LineCapStyle, LiquidGlassRenderConfig, Node,
+        NodeId, NodeType, RadialSymmetrySpec, ShapeBuilderOp, SmartCornerSpec, SymbolLayerTag,
+        VariableWidthStrokeSpec, WidthNodeSample,
+    };
+    use grafia::render::{rasterize_color_sublayers_rgba, rasterize_liquid_glass_rgba};
+    use grafia::tokens::{CanvasBackgroundImage, GrafiaTheme};
+    use std::fmt::Write as _;
+
+    // 1. M12.1a: Non-finite transform parameters (NaN / ±Infinity) must be rejected without poisoning contours
+    let mut st = GrafiaCanvasState::init_glyph_a();
+    st.select_all_nodes();
+    assert!(
+        !st.scale_by_factor(f64::NAN, 1.0),
+        "M12.1: scale_by_factor(NaN, 1.0) must return false"
+    );
+    assert!(
+        !st.scale_by_factor(1.0, f64::INFINITY),
+        "M12.1: scale_by_factor(1.0, Inf) must return false"
+    );
+    assert!(
+        !st.rotate_by_degrees(f64::NAN),
+        "M12.1: rotate_by_degrees(NaN) must return false"
+    );
+    assert!(
+        !st.rotate_by_degrees(f64::NEG_INFINITY),
+        "M12.1: rotate_by_degrees(-Inf) must return false"
+    );
+    assert!(
+        !st.slant_by_degrees(f64::NAN, true),
+        "M12.1: slant_by_degrees(NaN) must return false"
+    );
+    assert!(
+        st.validate_invariants().is_ok(),
+        "M12.1: canvas state invariants must remain 100% intact after non-finite transform calls"
+    );
+
+    // 2. M12.1b: validate_invariants() must reject non-finite or out-of-bounds node coordinates in main contours & color_sublayers,
+    // and load_glyph / load_document_scene must sanitize injected NaN / extreme coordinates
+    let mut st_nan = GrafiaCanvasState::init_glyph_a();
+    st_nan.contours[0][0].point.x.0 = f64::NAN;
+    st_nan.glyph.contours[0].nodes[0].point.x.0 = f64::NAN;
+    assert!(
+        st_nan.validate_invariants().is_err(),
+        "M12.1: validate_invariants must reject NaN node coordinates"
+    );
+
+    let mut dirty_glyph = st.export_glyph();
+    dirty_glyph.contours[0].nodes[0].point.x.0 = f64::NAN;
+    dirty_glyph.contours[0].nodes[1].point.y.0 = 1.0e250;
+    let mut st_loaded = GrafiaCanvasState::init_glyph_a();
+    st_loaded.load_glyph(dirty_glyph, st.metrics.clone());
+    assert!(
+        st_loaded.validate_invariants().is_ok(),
+        "M12.1: load_glyph must sanitize external NaN / extreme coordinates into finite bounds"
+    );
+
+    // 3. M12.1c: Legacy kinetic SVG path route (" CS " / " O " / " S ") must enforce MAX_SVG_CONTOUR_NODES (4096)
+    // and post-transform coordinate bounds (|coord| <= 100_000.0)
+    let mut legacy_huge_svg = String::from(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 800 800\"><g><path d=\"M 10 10 S 20 20",
+    );
+    for i in 0..4150 {
+        let _ = write!(legacy_huge_svg, " L {} {}", i % 700, (i * 3) % 700);
+    }
+    legacy_huge_svg.push_str(" Z\"/></g></svg>");
+    assert!(
+        import_w3c_icon_svg(&legacy_huge_svg).is_err(),
+        "M12.1: Legacy kinetic SVG path exceeding MAX_SVG_CONTOUR_NODES (4096) must be rejected"
+    );
+
+    let legacy_extreme_tf_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 800 800\"><g transform=\"scale(100000)\"><path d=\"M 10 10 S 20 20 L 30 10 Z\"/></g></svg>";
+    assert!(
+        import_w3c_icon_svg(legacy_extreme_tf_svg).is_err(),
+        "M12.1: Legacy kinetic SVG path whose affine transform pushes coordinates beyond 100_000 UPM must be rejected"
+    );
+
+    // 4. M12.5: Extreme Multi-Domain Full-Codebase `arbtest` Torture-Suite
+    let theme = GrafiaTheme::sonoma_default();
+    let mut app = demo_app::GrafiaVectorCanvasDemo::new();
+    let all_tools = [
+        CanvasTool::Select,
+        CanvasTool::Pen,
+        CanvasTool::Rotate,
+        CanvasTool::Scale,
+        CanvasTool::Lasso,
+        CanvasTool::Zoom,
+        CanvasTool::Knife,
+        CanvasTool::Primitives,
+        CanvasTool::Measurement,
+        CanvasTool::Annotation,
+        CanvasTool::Pencil,
+        CanvasTool::Pixel,
+        CanvasTool::Text,
+        CanvasTool::TrueTypeInstructor,
+        CanvasTool::Hoi,
+        CanvasTool::Stem,
+        CanvasTool::CurvedTrajectory,
+        CanvasTool::Trowel,
+        CanvasTool::Cleaner,
+        CanvasTool::ShapeBuilder,
+    ];
+
+    arbtest::arbtest(|u| {
+        let domain = u.int_in_range(0..=5)?;
+        match domain {
+            // Domain 0: Extreme IEEE-754 Float, Affine Transforms, CAGD G2/G3, Hobby/Euler Splines & Variable-Width Hermite
+            0 => {
+                let raw_vals = [
+                    0.0,
+                    -0.0,
+                    1.0,
+                    -1.0,
+                    0.5,
+                    1.0e-12,
+                    -1.0e-12,
+                    750.0,
+                    -750.0,
+                    99_999.0,
+                    1.0e250,
+                    -1.0e250,
+                    f64::NAN,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                ];
+                let v1 = raw_vals[u.int_in_range(0..=raw_vals.len() - 1)?];
+                let v2 = raw_vals[u.int_in_range(0..=raw_vals.len() - 1)?];
+                let _ = app.state.scale_by_factor(v1, v2);
+                let _ = app.state.rotate_by_degrees(v1);
+                let _ = app.state.slant_by_degrees(v1, u.arbitrary()?);
+                if u.arbitrary()? {
+                    let _ = app.state.flip_horizontal();
+                } else {
+                    let _ = app.state.flip_vertical();
+                }
+                let hobby_nodes = vec![
+                    Node::new(NodeId(1), 0.0, 0.0, NodeType::Corner),
+                    Node::new(
+                        NodeId(2),
+                        120.0,
+                        180.0,
+                        NodeType::HobbyStar {
+                            tension_in: v1,
+                            tension_out: v2,
+                            dir_constraint: grafia::core::HobbyDirConstraint::default(),
+                        },
+                    ),
+                    Node::new(
+                        NodeId(3),
+                        200.0,
+                        120.0,
+                        NodeType::EulerSpiro {
+                            dir_constraint: grafia::core::HobbyDirConstraint::default(),
+                        },
+                    ),
+                    Node::new(NodeId(4), 260.0, 40.0, NodeType::Corner),
+                ];
+                let _ = evaluate_hobby_chain_to_cubics(&hobby_nodes, true, 0.0, &[]);
+                let _ = grafia::core::evaluate_euler_spiro_chain_to_cubics(
+                    &hobby_nodes,
+                    true,
+                    0.0,
+                    &[],
+                );
+                let closed_flags = app.state.closed_flags();
+                let selected_copy = app.state.selected_nodes.clone();
+                let mut tmp_contours = app.state.contours.clone();
+                let _ = grafia::core::power_nudge_contours(
+                    &mut tmp_contours,
+                    &closed_flags,
+                    &selected_copy,
+                    FontPoint::new(v1, v2),
+                );
+                let _ = grafia::core::servo_translate_node_in_contours(
+                    &mut tmp_contours,
+                    &closed_flags,
+                    NodeId(1),
+                    FontPoint::new(v1, v2),
+                );
+                let _ = grafia::core::audit_contours_outlines(&app.state.glyph.contours, v1);
+                let _ = grafia::core::compute_pair_optical_whitespace(
+                    &app.state.glyph.contours,
+                    v1,
+                    &app.state.glyph.contours,
+                    v2,
+                    &grafia::core::OpticalPairConfig {
+                        y_min_upm: v1,
+                        y_max_upm: v2,
+                        sample_count: 8,
+                        max_cavity_depth_upm: v1,
+                        italic_angle_deg: v2,
+                    },
+                );
+                let mut brush_c = app.state.contours.clone();
+                let mut brush_nid = 5000_u64;
+                let _ = grafia::core::apply_trowel_brush_in_contours(
+                    &mut brush_c,
+                    &app.state.closed_flags(),
+                    FontPoint::new(150.0, 200.0),
+                    v1,
+                    v2,
+                    &mut brush_nid,
+                );
+                let _ = grafia::core::apply_cleaner_brush_in_contours(
+                    &mut brush_c,
+                    &app.state.closed_flags(),
+                    FontPoint::new(150.0, 200.0),
+                    v1,
+                    v2,
+                );
+                let vw_spec = VariableWidthStrokeSpec {
+                    contour_id: ContourId(0),
+                    cap_style: LineCapStyle::Round,
+                    samples: vec![
+                        WidthNodeSample {
+                            arc_ratio_t: v1,
+                            width_left_upm: v2,
+                            width_right_upm: v1,
+                        },
+                        WidthNodeSample {
+                            arc_ratio_t: 0.5,
+                            width_left_upm: 18.0,
+                            width_right_upm: 24.0,
+                        },
+                    ],
+                };
+                let (wl, wr) = evaluate_variable_width_at_t(&vw_spec, v1);
+                assert!(wl.is_finite() && wr.is_finite() && wl >= 0.0 && wr >= 0.0);
+            }
+            // Domain 1: Topological Boolean Path Engine, ShapeBuilder, SmartCorners & RadialSymmetry
+            1 => {
+                let dx = f64::from(u.int_in_range(-180..=180_i32)?);
+                let dy = f64::from(u.int_in_range(-180..=180_i32)?);
+                let c_a = vec![
+                    Node::new(NodeId(10), 100.0, 100.0, NodeType::Corner),
+                    Node::new(NodeId(11), 320.0, 100.0, NodeType::Corner),
+                    Node::new(NodeId(12), 320.0, 320.0, NodeType::Corner),
+                    Node::new(NodeId(13), 100.0, 320.0, NodeType::Corner),
+                ];
+                let c_b = vec![
+                    Node::new(NodeId(20), 160.0 + dx, 160.0 + dy, NodeType::Corner),
+                    Node::new(NodeId(21), 380.0 + dx, 160.0 + dy, NodeType::Corner),
+                    Node::new(NodeId(22), 380.0 + dx, 380.0 + dy, NodeType::Corner),
+                    Node::new(NodeId(23), 160.0 + dx, 380.0 + dy, NodeType::Corner),
+                ];
+                let mut next_nid = 100_u64;
+                let inter = intersect_contours(
+                    std::slice::from_ref(&c_a),
+                    std::slice::from_ref(&c_b),
+                    &mut next_nid,
+                );
+                let diff = subtract_contours(
+                    std::slice::from_ref(&c_a),
+                    std::slice::from_ref(&c_b),
+                    &mut next_nid,
+                );
+                for n in inter.iter().chain(diff.iter()).flatten() {
+                    assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+                }
+                let mut pair = vec![c_a.clone(), c_b.clone()];
+                let mut closed = vec![true, true];
+                let _ = remove_overlap_in_contours(&mut pair, &mut closed, &[], &mut next_nid);
+                let gcs = vec![
+                    grafia::core::GlyphContour::new(ContourId(0), c_a),
+                    grafia::core::GlyphContour::new(ContourId(1), c_b),
+                ];
+                let regs = compute_shape_builder_regions(&gcs);
+                if !regs.is_empty() {
+                    let op = if u.arbitrary()? {
+                        ShapeBuilderOp::Merge
+                    } else {
+                        ShapeBuilderOp::Erase
+                    };
+                    let _ = grafia::core::apply_shape_builder_regions_to_contours(
+                        &gcs,
+                        &[regs[0].region_id],
+                        op,
+                        &mut next_nid,
+                    );
+                }
+                let sc = [SmartCornerSpec {
+                    node_id: NodeId(10),
+                    radius_upm: f64::from(u.int_in_range(-50..=500_i32)?),
+                }];
+                let cornered = evaluate_smart_corner_contours(&gcs, &sc, &mut next_nid);
+                let sym = RadialSymmetrySpec {
+                    fold_count: u.int_in_range(1..=12_u8)?,
+                    dihedral_mirror: u.arbitrary()?,
+                    center: FontPoint::new(240.0, 240.0),
+                };
+                let sym_out = compute_radial_symmetry_contours(&cornered, &sym, &mut next_nid);
+                for n in sym_out.iter().flat_map(|c| &c.nodes) {
+                    assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+                }
+                let mut knife_c = pair.clone();
+                let _ = grafia::core::knife_add_nodes_in_layer(
+                    &mut knife_c,
+                    &closed,
+                    FontPoint::new(50.0, 200.0),
+                    FontPoint::new(420.0, 220.0),
+                    &mut next_nid,
+                );
+                let mr = grafia::core::interpolate_magic_replace_contour_pair(
+                    &gcs[0],
+                    &gcs[1],
+                    f64::from(u.int_in_range(-10..=110_i32)?) * 0.01,
+                    ContourId(77),
+                );
+                for n in &mr.nodes {
+                    assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+                }
+                let halo = grafia::core::build_expanded_knockout_halo_nodes(
+                    &gcs,
+                    f64::from(u.int_in_range(-10..=40_i32)?),
+                    &mut next_nid,
+                );
+                for n in halo.iter().flatten() {
+                    assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+                }
+            }
+            // Domain 2: Adversarial W3C/Kinetic SVG & .grafia.json / CanvasDocumentScene Roundtrip & Tamper Fuzzing
+            2 => {
+                let evil_names = [
+                    "layer\" onload=\"alert(1)",
+                    "g'><script>evil()</script>",
+                    "normal_layer_1",
+                    "laag\u{0000}\u{0007}ctrl",
+                ];
+                let chosen_name = evil_names[u.int_in_range(0..=evil_names.len() - 1)?];
+                let sub = CanvasColorSublayer {
+                    id: 1,
+                    name: chosen_name.to_owned(),
+                    contours: app.state.glyph.contours.clone(),
+                    paint: ColorLayerPaint::Solid {
+                        rgba: [40, 120, 220, 255],
+                    },
+                    opacity: 0.85,
+                    visible: true,
+                    locked: false,
+                };
+                let svg_out = export_kinetic_symbol_svg(&[sub], &[SymbolLayerTag::default()]);
+                assert!(!svg_out.contains("<script>"));
+                assert!(!svg_out.contains("onload=\"alert"));
+                if !app.state.glyph.contours.is_empty() {
+                    let parsed = import_w3c_icon_svg(&svg_out);
+                    assert!(parsed.is_ok());
+                }
+                let scene = app.state.export_document_scene();
+                app.state.load_document_scene(scene);
+            }
+            // Domain 3: All 20 Tools x In-Flight Drag Cancel x Undo/Redo Time-Travel x Glyphs4Typography Lock
+            3 => {
+                let lock_g4 = u.arbitrary()?;
+                app.state.apply_surface_profile(if lock_g4 {
+                    CanvasSurfaceProfile::Glyphs4Typography
+                } else {
+                    CanvasSurfaceProfile::FullVectorStudio
+                });
+                let tool = all_tools[u.int_in_range(0..=all_tools.len() - 1)?];
+                app.state.activate_tool(tool);
+                if u.arbitrary()? {
+                    app.state.view_mode = CanvasViewMode::LiquidGlass;
+                    app.state.show_smart_corner_pins = true;
+                    app.state.enforce_active_surface_profile();
+                }
+                let before = app.state.snapshot();
+                app.state.select_all_nodes();
+                app.state.record_drag_start();
+                let dx = f64::from(u.int_in_range(-25..=25_i32)?);
+                let dy = f64::from(u.int_in_range(-25..=25_i32)?);
+                app.state.apply_node_displacement(dx, dy, false);
+                app.state.record_mutation("Fuzz Nudge", before);
+                if u.arbitrary()? {
+                    let _ = app.state.undo();
+                }
+                if u.arbitrary()? {
+                    let _ = app.state.redo();
+                }
+                if lock_g4 {
+                    assert!(app.state.active_tool.is_glyphs4_typography_tool());
+                    assert_ne!(app.state.view_mode, CanvasViewMode::LiquidGlass);
+                    assert!(!app.state.show_smart_corner_pins);
+                    assert!(app.state.compute_smart_corner_radius_pins().is_empty());
+                }
+                app.state
+                    .apply_surface_profile(CanvasSurfaceProfile::FullVectorStudio);
+            }
+            // Domain 4: Headless Rasterizers (tiny-skia, COLRv1 Gradients/Masks, vitrea Liquid Glass & Sauvola Auto-Trace)
+            4 => {
+                let w = u.int_in_range(0..=48_u32)?;
+                let h = u.int_in_range(0..=48_u32)?;
+                let pix = rasterize_canvas_subregion(&app.state, &theme, w, h);
+                assert_eq!(pix.width(), w.max(1));
+                assert_eq!(pix.height(), h.max(1));
+
+                let stops = vec![
+                    GradientStop::new(0.0, [255, 0, 0, 255]),
+                    GradientStop::new(0.5, [0, 255, 0, 200]),
+                    GradientStop::new(1.0, [0, 0, 255, 255]),
+                ];
+                let subs = vec![
+                    CanvasColorSublayer {
+                        id: 1,
+                        name: "Mask".into(),
+                        contours: app.state.glyph.contours.clone(),
+                        paint: ColorLayerPaint::ClippingMask,
+                        opacity: 1.0,
+                        visible: true,
+                        locked: false,
+                    },
+                    CanvasColorSublayer {
+                        id: 2,
+                        name: "Grad".into(),
+                        contours: app.state.glyph.contours.clone(),
+                        paint: ColorLayerPaint::LinearGradient {
+                            p0: FontPoint::new(0.0, 0.0),
+                            p1: FontPoint::new(500.0, 500.0),
+                            stops,
+                            spread: GradientSpread::Reflect,
+                        },
+                        opacity: 0.9,
+                        visible: true,
+                        locked: false,
+                    },
+                ];
+                let vp = app.state.active_slot_viewport();
+                let col_buf = rasterize_color_sublayers_rgba(&subs, &vp, 24, 24);
+                assert_eq!(col_buf.len(), 24 * 24 * 4);
+
+                let lg_cfg = LiquidGlassRenderConfig {
+                    dome_radius_upm: f64::from(u.int_in_range(-20..=200_i32)?),
+                    smooth_union_k_upm: f64::from(u.int_in_range(-10..=150_i32)?),
+                    ior_base: if u.arbitrary()? { f32::NAN } else { 1.52 },
+                    chromatic_dispersion: 0.03,
+                    specular_intensity: 1.1,
+                    tint_rgba: [120, 180, 255, 180],
+                };
+                let lg_buf = rasterize_liquid_glass_rgba(
+                    &app.state.glyph.contours,
+                    &lg_cfg,
+                    &vp,
+                    Some(FontPoint::new(250.0, 350.0)),
+                    true,
+                    16,
+                    16,
+                );
+                assert_eq!(lg_buf.len(), 16 * 16 * 4);
+
+                let mut bg_px = vec![255_u8; 16 * 16 * 4];
+                for y in 4..12 {
+                    for x in 4..12 {
+                        let idx = (y * 16 + x) * 4;
+                        bg_px[idx..idx + 4].copy_from_slice(&[20, 20, 20, 255]);
+                    }
+                }
+                let bg = CanvasBackgroundImage::new(bg_px, 16, 16);
+                let trace_cfg = AutoTraceConfig {
+                    threshold_mode: if u.arbitrary()? {
+                        AutoTraceThresholdMode::GlobalLuminance(128)
+                    } else {
+                        AutoTraceThresholdMode::AdaptiveLocal {
+                            window_radius_px: 4,
+                            bias_k: 0.15,
+                        }
+                    },
+                    ..Default::default()
+                };
+                let traced = trace_background_image(&bg, &trace_cfg);
+                for n in traced.iter().flat_map(|c| &c.nodes) {
+                    assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+                }
+            }
+            // Domain 5: Studio Host Tab Switching, S-Pen 6-DoF & Auto-Save Debounce
+            _ => {
+                let tab_idx = u.int_in_range(0..=app.host.open_tabs.len().saturating_sub(1))?;
+                app.host
+                    .load_tab_onto_canvas(tab_idx, &mut app.state, &mut app.theme);
+                let spen = demo_app::demo_host_shell::studio_persistence_io::SPen6DofSample {
+                    pressure: if u.arbitrary()? { f64::NAN } else { 0.75 },
+                    tilt_x_deg: f64::from(u.int_in_range(-90..=90_i32)?),
+                    tilt_y_deg: f64::from(u.int_in_range(-90..=90_i32)?),
+                    timestamp_sec: 12.5,
+                };
+                let _ = app
+                    .host
+                    .apply_spen_6dof_to_active_stroke(spen, &mut app.state);
+                let _ = app.host.poll_debounced_autosave(&app.state);
+            }
+        }
+        assert!(
+            app.state.validate_invariants().is_ok(),
+            "Full-Codebase arbtest Torture-Suite invariant breach: {:?}",
+            app.state.validate_invariants()
+        );
+        Ok(())
+    })
+    .budget_ms(350);
 }
