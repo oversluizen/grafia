@@ -68,18 +68,6 @@ name = "egui_adapter_tests"
 path = "tests/egui_adapter_tests.rs"
 
 [[test]]
-name = "adversarial_m2_tests"
-path = "tests/adversarial_m2_tests.rs"
-
-[[test]]
-name = "reverify_m2_tests"
-path = "tests/reverify_m2_tests.rs"
-
-[[test]]
-name = "adversarial_m3_glyph_a_tests"
-path = "tests/adversarial_m3_glyph_a_tests.rs"
-
-[[test]]
 name = "adversarial_m3_tests"
 path = "tests/adversarial_m3_tests.rs"
 
@@ -88,20 +76,8 @@ name = "adversarial_m4_headless_tests"
 path = "tests/adversarial_m4_headless_tests.rs"
 
 [[test]]
-name = "adversarial_m4_ssim_tests"
-path = "tests/adversarial_m4_ssim_tests.rs"
-
-[[test]]
 name = "input_clipping_tests"
 path = "tests/input_clipping_tests.rs"
-
-[[test]]
-name = "shortcut_tests"
-path = "tests/shortcut_tests.rs"
-
-[[test]]
-name = "tessellation_mesh_tests"
-path = "tests/tessellation_mesh_tests.rs"
 
 [[test]]
 name = "shape_locator_tests"

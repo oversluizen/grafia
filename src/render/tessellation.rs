@@ -2,7 +2,9 @@
 //!
 //! Provides Non-Zero Winding (`FillRule::NonZero`) fill tessellation for multi-contour compound glyphs with counter-holes.
 
-use crate::core::math_consts::LYON_FILL_TESSELLATION_TOLERANCE_DP;
+use crate::core::math_consts::{
+    FEATHER_MITER_MIN_COS, FEATHER_SKIRT_WIDTH_DP, LYON_FILL_TESSELLATION_TOLERANCE_DP,
+};
 use crate::core::{FontPoint, Node, ViewportTransform};
 use egui::epaint::{Vertex, WHITE_UV};
 use egui::{pos2, Mesh};
@@ -27,6 +29,24 @@ impl FillVertexConstructor<Vertex> for EguiFillVertexCtor {
     }
 }
 
+fn project_bezpath_to_screen(bez: &kurbo::BezPath, vp: &ViewportTransform) -> kurbo::BezPath {
+    let pt = |p: kurbo::Point| {
+        let s = vp.to_screen(FontPoint::new(p.x, p.y));
+        (f64::from(s.x.0), f64::from(s.y.0))
+    };
+    let mut out = kurbo::BezPath::new();
+    for el in bez.elements() {
+        match *el {
+            kurbo::PathEl::MoveTo(p) => out.move_to(pt(p)),
+            kurbo::PathEl::LineTo(p) => out.line_to(pt(p)),
+            kurbo::PathEl::QuadTo(q1, p2) => out.quad_to(pt(q1), pt(p2)),
+            kurbo::PathEl::CurveTo(q1, q2, p3) => out.curve_to(pt(q1), pt(q2), pt(p3)),
+            kurbo::PathEl::ClosePath => out.close_path(),
+        }
+    }
+    out
+}
+
 fn tessellate_node_slices_nonzero<'a, I>(
     contours: I,
     viewport: &ViewportTransform,
@@ -35,83 +55,16 @@ fn tessellate_node_slices_nonzero<'a, I>(
 where
     I: IntoIterator<Item = (&'a [Node], bool)>,
 {
-    let mut mesh = Mesh::default();
-    let mut builder = LyonPath::builder();
-    let mut has_geometry = false;
-
+    let mut compound_screen = kurbo::BezPath::new();
     for (contour, is_closed) in contours {
-        if !is_closed || contour.len() < 2 {
-            continue;
-        }
-        let bez = crate::render::canvas_render_cache::cached_contour_bezpath(contour, true);
-        let mut opened = false;
-        for el in bez.elements() {
-            match *el {
-                kurbo::PathEl::MoveTo(pt) => {
-                    if opened {
-                        builder.end(true);
-                    }
-                    let p0 = viewport.to_screen(FontPoint::new(pt.x, pt.y));
-                    builder.begin(lyon_point(p0.x.0, p0.y.0));
-                    opened = true;
-                    has_geometry = true;
-                }
-                kurbo::PathEl::LineTo(pt) if opened => {
-                    let p = viewport.to_screen(FontPoint::new(pt.x, pt.y));
-                    builder.line_to(lyon_point(p.x.0, p.y.0));
-                }
-                kurbo::PathEl::QuadTo(q1, p2) if opened => {
-                    let c1 = viewport.to_screen(FontPoint::new(q1.x, q1.y));
-                    let p = viewport.to_screen(FontPoint::new(p2.x, p2.y));
-                    builder
-                        .quadratic_bezier_to(lyon_point(c1.x.0, c1.y.0), lyon_point(p.x.0, p.y.0));
-                }
-                kurbo::PathEl::CurveTo(q1, q2, p3) if opened => {
-                    let h1 = viewport.to_screen(FontPoint::new(q1.x, q1.y));
-                    let h2 = viewport.to_screen(FontPoint::new(q2.x, q2.y));
-                    let p = viewport.to_screen(FontPoint::new(p3.x, p3.y));
-                    builder.cubic_bezier_to(
-                        lyon_point(h1.x.0, h1.y.0),
-                        lyon_point(h2.x.0, h2.y.0),
-                        lyon_point(p.x.0, p.y.0),
-                    );
-                }
-                kurbo::PathEl::ClosePath if opened => {
-                    builder.end(true);
-                    opened = false;
-                }
-                _ => {}
+        if is_closed && contour.len() >= 2 {
+            let bez = crate::render::canvas_render_cache::cached_contour_bezpath(contour, true);
+            for el in project_bezpath_to_screen(&bez, viewport).elements() {
+                compound_screen.push(*el);
             }
         }
-        if opened {
-            builder.end(true);
-        }
     }
-
-    if !has_geometry {
-        return mesh;
-    }
-
-    let lyon_path = builder.build();
-    let mut buffers: VertexBuffers<Vertex, u32> = VertexBuffers::new();
-    let mut tessellator = FillTessellator::new();
-    let options = FillOptions::default()
-        .with_fill_rule(FillRule::NonZero)
-        .with_tolerance(LYON_FILL_TESSELLATION_TOLERANCE_DP);
-
-    if tessellator
-        .tessellate_path(
-            &lyon_path,
-            &options,
-            &mut BuffersBuilder::new(&mut buffers, EguiFillVertexCtor(fill_color)),
-        )
-        .is_ok()
-    {
-        mesh.vertices = buffers.vertices;
-        mesh.indices = buffers.indices;
-    }
-
-    mesh
+    tessellate_bez_path_nonzero(&compound_screen, egui::Pos2::ZERO, fill_color)
 }
 
 /// Tessellates closed glyph contours into an `egui::Mesh` using `FillRule::NonZero` (`SPEC-002 §5.2`).
@@ -240,8 +193,117 @@ pub fn tessellate_bez_path_nonzero(
     {
         mesh.vertices = buffers.vertices;
         mesh.indices = buffers.indices;
+        append_bez_path_feather_skirt(&mut mesh, path, offset, fill_color);
     }
     mesh
+}
+
+fn append_ring_feather_skirt(
+    mesh: &mut egui::Mesh,
+    ring: &[egui::Pos2],
+    fill_color: egui::Color32,
+) {
+    let mut pts: Vec<egui::Pos2> = Vec::with_capacity(ring.len());
+    for &p in ring {
+        if pts.last().is_none_or(|last| (*last - p).length_sq() > 1e-3) {
+            pts.push(p);
+        }
+    }
+    if pts.len() >= 2
+        && pts
+            .last()
+            .is_some_and(|last| (pts[0] - *last).length_sq() <= 1e-3)
+    {
+        pts.pop();
+    }
+    let n = pts.len();
+    if n < 3 {
+        return;
+    }
+    let mut area2 = 0.0_f32;
+    for i in 0..n {
+        let p0 = pts[i];
+        let p1 = pts[(i + 1) % n];
+        area2 += p0.x * p1.y - p1.x * p0.y;
+    }
+    let sign = if area2 >= 0.0 { 1.0_f32 } else { -1.0_f32 };
+    let mut edge_normals = Vec::with_capacity(n);
+    for i in 0..n {
+        let d = pts[(i + 1) % n] - pts[i];
+        let len = d.length().max(1e-5);
+        let dir = d / len;
+        edge_normals.push(egui::vec2(dir.y * sign, -dir.x * sign));
+    }
+    let base_idx = mesh.vertices.len() as u32;
+    for i in 0..n {
+        let n_prev = edge_normals[(i + n - 1) % n];
+        let n_curr = edge_normals[i];
+        let sum = n_prev + n_curr;
+        let sum_len = sum.length();
+        let miter = if sum_len > 1e-3 {
+            let unit = sum / sum_len;
+            let cos_half = unit.dot(n_curr).max(FEATHER_MITER_MIN_COS);
+            unit * (FEATHER_SKIRT_WIDTH_DP / cos_half)
+        } else {
+            n_curr * FEATHER_SKIRT_WIDTH_DP
+        };
+        let p_in = pts[i];
+        let p_out = p_in + miter;
+        mesh.vertices.push(Vertex {
+            pos: p_in,
+            uv: WHITE_UV,
+            color: fill_color,
+        });
+        mesh.vertices.push(Vertex {
+            pos: p_out,
+            uv: WHITE_UV,
+            color: egui::Color32::TRANSPARENT,
+        });
+    }
+    for i in 0..n {
+        let next = (i + 1) % n;
+        let in0 = base_idx + (i as u32) * 2;
+        let out0 = in0 + 1;
+        let in1 = base_idx + (next as u32) * 2;
+        let out1 = in1 + 1;
+        mesh.indices
+            .extend_from_slice(&[in0, out0, out1, in0, out1, in1]);
+    }
+}
+
+fn append_bez_path_feather_skirt(
+    mesh: &mut egui::Mesh,
+    path: &kurbo::BezPath,
+    offset: egui::Pos2,
+    fill_color: egui::Color32,
+) {
+    let mut ring: Vec<egui::Pos2> = Vec::new();
+    kurbo::flatten(
+        path.iter(),
+        f64::from(LYON_FILL_TESSELLATION_TOLERANCE_DP),
+        |el| match el {
+            kurbo::PathEl::MoveTo(p) => {
+                if ring.len() >= 3 {
+                    append_ring_feather_skirt(mesh, &ring, fill_color);
+                }
+                ring.clear();
+                ring.push(pos2(offset.x + p.x as f32, offset.y + p.y as f32));
+            }
+            kurbo::PathEl::LineTo(p) => {
+                ring.push(pos2(offset.x + p.x as f32, offset.y + p.y as f32));
+            }
+            kurbo::PathEl::ClosePath => {
+                if ring.len() >= 3 {
+                    append_ring_feather_skirt(mesh, &ring, fill_color);
+                }
+                ring.clear();
+            }
+            _ => {}
+        },
+    );
+    if ring.len() >= 3 {
+        append_ring_feather_skirt(mesh, &ring, fill_color);
+    }
 }
 
 /// Returns `true` if the closed polyline `points` is strictly convex with respect to both edge turns and fan origin.

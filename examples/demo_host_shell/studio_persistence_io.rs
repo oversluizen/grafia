@@ -9,7 +9,8 @@ use egui::Ui;
 use egui_macview::MacTheme;
 use grafia::adapters::{CanvasTool, GrafiaCanvasState};
 use grafia::core::{
-    contour_to_bezpath_with_splines, Glyph, LineCapStyle, VariableWidthStrokeSpec, WidthNodeSample,
+    contour_to_bezpath_with_splines, gradient_stops_slice, ColorLayerPaint, Glyph, LineCapStyle,
+    VariableWidthStrokeSpec, WidthNodeSample,
 };
 use grafia::tokens::GrafiaTheme;
 use kurbo::PathEl;
@@ -33,29 +34,19 @@ pub fn fnv1a_64_checksum(bytes: &[u8]) -> u64 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SPen6DofSample {
-    pub pressure: f64,
-    pub tilt_x_deg: f64,
-    pub tilt_y_deg: f64,
-    pub timestamp_sec: f64,
-}
+#[rustfmt::skip]
+pub struct SPen6DofSample { pub pressure: f64, pub tilt_x_deg: f64, pub tilt_y_deg: f64, pub timestamp_sec: f64 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[rustfmt::skip]
 pub struct StudioProjectPayload {
-    pub glyph_library: BTreeMap<String, Glyph>,
-    pub icon_layer_bundles: BTreeMap<String, IconStudioLayerBundle>,
-    pub kerning_pairs: Vec<(String, String, i32)>,
-    pub open_tabs: Vec<StudioCanvasTab>,
-    pub active_tab_index: usize,
-    pub text_buffer: String,
+    pub glyph_library: BTreeMap<String, Glyph>, pub icon_layer_bundles: BTreeMap<String, IconStudioLayerBundle>,
+    pub kerning_pairs: Vec<(String, String, i32)>, pub open_tabs: Vec<StudioCanvasTab>, pub active_tab_index: usize, pub text_buffer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StudioProjectArchive {
-    pub schema_version: u32,
-    pub fnv1a_checksum: u64,
-    pub payload: StudioProjectPayload,
-}
+#[rustfmt::skip]
+pub struct StudioProjectArchive { pub schema_version: u32, pub fnv1a_checksum: u64, pub payload: StudioProjectPayload }
 
 #[rustfmt::skip]
 fn canonical_payload_checksum(p: &StudioProjectPayload) -> u64 {
@@ -78,7 +69,16 @@ fn canonical_payload_checksum(p: &StudioProjectPayload) -> u64 {
     }
     for (k, b) in &p.icon_layer_bundles {
         feed(k.as_bytes());
-        feed(&[b.color_sublayers.len() as u8, b.contour_strokes.len() as u8]);
+        feed(&[b.color_sublayers.len() as u8, b.contour_strokes.len() as u8, b.smart_corners.len() as u8]);
+        for s in &b.color_sublayers {
+            feed(&s.id.to_le_bytes());
+            feed(&s.opacity.to_bits().to_le_bytes());
+            feed(&[u8::from(s.visible), u8::from(s.locked), s.contours.len() as u8]);
+            if let ColorLayerPaint::Solid { rgba } = &s.paint { feed(rgba); }
+            if let Some(stops) = gradient_stops_slice(&s.paint) { for st in stops { feed(&st.rgba); } }
+        }
+        for (cid, st) in &b.contour_strokes { feed(&((st.width * 1000.0).round() as i64 ^ (cid.0 as i64)).to_le_bytes()); }
+        for sc in &b.smart_corners { feed(&((sc.radius_upm * 1000.0).round() as i64).to_le_bytes()); }
     }
     for (l, r, v) in &p.kerning_pairs {
         feed(l.as_bytes());
@@ -94,8 +94,9 @@ fn canonical_payload_checksum(p: &StudioProjectPayload) -> u64 {
 
 #[rustfmt::skip]
 fn is_glyph_geometry_finite(g: &Glyph) -> bool {
-    g.width.is_finite() && g.height.is_finite() && g.width >= 0.0 && g.height >= 0.0
-        && g.contours.iter().flat_map(|c| &c.nodes).all(|n| n.point.x.0.is_finite() && n.point.y.0.is_finite())
+    g.width.is_finite() && g.height.is_finite() && (0.0..=100_000.0).contains(&g.width) && (0.0..=100_000.0).contains(&g.height)
+        && g.contours.len() <= 512 && g.contours.iter().all(|c| c.nodes.len() <= 4096)
+        && g.contours.iter().flat_map(|c| &c.nodes).all(|n| n.point.x.0.is_finite() && n.point.y.0.is_finite() && n.point.x.0.abs() <= 100_000.0 && n.point.y.0.abs() <= 100_000.0)
 }
 
 #[rustfmt::skip]
@@ -118,11 +119,13 @@ impl MockFontHost {
     #[rustfmt::skip]
     pub fn record_download_artifact(&mut self, filename: impl Into<String>, mime: impl Into<String>, content: &str) {
         let (fname, mtype) = (filename.into(), mime.into());
+        if fname.is_empty() || fname.contains('/') || fname.contains('\\') || fname.contains("..") || fname.chars().any(char::is_control)
+            || !matches!(mtype.as_str(), "application/json" | "image/svg+xml") { return; }
         #[cfg(target_arch = "wasm32")]
         if let Some((doc, root)) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.document_element().map(|r| (d, r))) {
             if let Ok(a) = doc.create_element("a") {
                 let _ = a.set_attribute("data-grafia-download", "1");
-                let _ = a.set_attribute("href", &format!("data:{mtype};charset=utf-8,{}", content.replace('%', "%25").replace('#', "%23").replace('\n', "%0A")));
+                let _ = a.set_attribute("href", &format!("data:{mtype};charset=utf-8,{}", content.replace('%', "%25").replace('#', "%23").replace('\r', "%0D").replace('\n', "%0A")));
                 let _ = a.set_attribute("download", &fname);
                 let _ = root.append_child(&a);
             }
@@ -247,7 +250,8 @@ impl MockFontHost {
         for (k, g) in &self.glyph_library {
             d.clear();
             append_contour_svg_path_d(&mut d, g);
-            let _ = writeln!(out, "  <symbol id=\"{k}\" viewBox=\"0 0 {:.0} {:.0}\"><path d=\"{}\"/></symbol>", g.width.max(100.0), g.height.max(100.0), d.trim());
+            let safe_id: String = k.chars().filter(|c| !c.is_control() && !matches!(c, '"' | '\'' | '<' | '>' | '&')).collect();
+            let _ = writeln!(out, "  <symbol id=\"{safe_id}\" viewBox=\"0 0 {:.0} {:.0}\"><path d=\"{}\"/></symbol>", g.width.max(100.0), g.height.max(100.0), d.trim());
         }
         out.push_str("</svg>\n");
         self.last_exported_bundle_svg = out.clone();

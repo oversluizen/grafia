@@ -2338,3 +2338,85 @@ fn test_grafia_host_bridge_load_edit_export_roundtrip() {
         exported_edge.contours[1].nodes[1].id
     );
 }
+
+#[test]
+fn test_consolidated_m2_marquee_diagonals_pen_close_lyon_mesh_and_shortcuts() {
+    use grafia::render::tessellate_contours_even_odd;
+
+    let ctx = Context::default();
+    let theme = GrafiaTheme::sonoma_default();
+
+    // 1. 4-directional marquee diagonal orientations on /A apex [200..500] x [650..750]
+    for (f_start, f_end) in [
+        (FontPoint::new(200.0, 750.0), FontPoint::new(500.0, 650.0)),
+        (FontPoint::new(500.0, 650.0), FontPoint::new(200.0, 750.0)),
+        (FontPoint::new(500.0, 750.0), FontPoint::new(200.0, 650.0)),
+        (FontPoint::new(200.0, 650.0), FontPoint::new(500.0, 750.0)),
+    ] {
+        let mut st = GrafiaCanvasState::init_glyph_a();
+        let s0 = st.viewport.to_screen(f_start);
+        let s1 = st.viewport.to_screen(f_end);
+        let (p0, p1) = (Pos2::new(s0.x.0, s0.y.0), Pos2::new(s1.x.0, s1.y.0));
+        let mut down = RawInput::default();
+        down.events.push(Event::PointerButton {
+            pos: p0,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: EguiModifiers::NONE,
+        });
+        let _ = run_canvas_frame(&ctx, &mut st, &theme, down);
+        let mut mv = RawInput::default();
+        mv.events.push(Event::PointerMoved(p1));
+        let _ = run_canvas_frame(&ctx, &mut st, &theme, mv);
+        let mut up = RawInput::default();
+        up.events.push(Event::PointerButton {
+            pos: p1,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: EguiModifiers::NONE,
+        });
+        let _ = run_canvas_frame(&ctx, &mut st, &theme, up);
+        assert_eq!(st.selected_nodes.len(), 2);
+    }
+
+    // 2. Lyon EvenOdd mesh triangulation invariant on /A
+    let st_a = GrafiaCanvasState::init_glyph_a();
+    let mesh = tessellate_contours_even_odd(
+        &st_a.contours,
+        &st_a.viewport,
+        egui::Color32::from_rgb(28, 28, 30),
+    );
+    assert!(mesh.indices.len() >= 30 && mesh.indices.len().is_multiple_of(3));
+
+    // 3. Spacebar hold/release preview toggle & Escape clear selection
+    let mut st_k = GrafiaCanvasState::init_glyph_a();
+    st_k.selected_nodes = vec![st_k.contours[0][0].id];
+    let mut sp_down = RawInput::default();
+    sp_down.events.push(Event::Key {
+        key: Key::Space,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: EguiModifiers::NONE,
+    });
+    let _ = run_canvas_frame(&ctx, &mut st_k, &theme, sp_down);
+    assert_eq!(st_k.view_mode, CanvasViewMode::PreviewFilled);
+    let mut sp_up = RawInput::default();
+    sp_up.events.push(Event::Key {
+        key: Key::Space,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: EguiModifiers::NONE,
+    });
+    sp_up.events.push(Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: EguiModifiers::NONE,
+    });
+    let _ = run_canvas_frame(&ctx, &mut st_k, &theme, sp_up);
+    assert_eq!(st_k.view_mode, CanvasViewMode::EditWireframe);
+    assert!(st_k.selected_nodes.is_empty());
+}

@@ -12,8 +12,9 @@ use crate::core::glyph_model::{ContourId, GlyphContour};
 use crate::core::icon_studio::SymbolLayerTag;
 use crate::core::kinetic_svg_io::{export_group_tag_attrs, parse_group_symbol_tag};
 use crate::core::math_consts::{
-    ICON_STUDIO_MAX_COORD_ABS_UPM, SVG_CLOSE_COINCIDENT_EPS, SVG_DEFAULT_FILL_RGBA,
-    SVG_QUAD_TO_CUBIC_RATIO, SVG_SHAPE_TO_PATH_TOL, SVG_VIEWBOX_SIZE_UPM,
+    ICON_STUDIO_MAX_COORD_ABS_UPM, MAX_SVG_GROUP_DEPTH, MAX_SVG_SUBLAYERS,
+    SVG_CLOSE_COINCIDENT_EPS, SVG_DEFAULT_FILL_RGBA, SVG_QUAD_TO_CUBIC_RATIO,
+    SVG_SHAPE_TO_PATH_TOL, SVG_VIEWBOX_SIZE_UPM,
 };
 use crate::core::w3c_svg_defs::{
     format_svg_defs_gradients, inherited_attr_or_style, node_attr_or_style, parse_node_f64,
@@ -272,8 +273,8 @@ impl DomWalkContext<'_> {
             }
             contours.extend(cs);
         }
-        if contours.is_empty() {
-            return Err("SVG layer contains no valid shape contours".into());
+        if contours.is_empty() || self.doc.sublayers.len() >= MAX_SVG_SUBLAYERS {
+            return Err("SVG layer contains no valid shape contours or exceeds layer cap".into());
         }
         let tag = parse_group_symbol_tag(layer_node);
         let opacity = inherited_attr_or_style(layer_node, "data-opacity")
@@ -306,7 +307,11 @@ impl DomWalkContext<'_> {
         &mut self,
         container: XmlNode<'_, '_>,
         parent_aff: Affine,
+        depth: usize,
     ) -> Result<(), String> {
+        if depth > MAX_SVG_GROUP_DEPTH {
+            return Err("SVG exceeds maximum group nesting depth".into());
+        }
         let cur_aff = parent_aff * parse_transform_str(node_attr_or_style(container, "transform"));
         let is_group = container.tag_name().name().eq_ignore_ascii_case("g");
         let has_child_groups = container
@@ -329,7 +334,7 @@ impl DomWalkContext<'_> {
                 continue;
             }
             if tname.eq_ignore_ascii_case("g") {
-                self.walk_container(child, cur_aff)?;
+                self.walk_container(child, cur_aff, depth + 1)?;
             } else if is_svg_shape_tag(tname) {
                 self.emit_layer_from_shapes(child, &[child], cur_aff)?;
             }
@@ -356,7 +361,7 @@ pub fn import_w3c_icon_svg(svg_xml: &str) -> Result<W3cSvgIconDocument, String> 
         next_cid: &mut next_cid,
         next_nid: &mut next_nid,
     };
-    ctx.walk_container(svg_root, vb_aff)?;
+    ctx.walk_container(svg_root, vb_aff, 0)?;
     (!doc.sublayers.is_empty())
         .then_some(doc)
         .ok_or_else(|| "SVG contains no valid shape layers".into())

@@ -41,17 +41,6 @@ pub const GOLDEN_MASTER_HEIGHT: u32 = 811;
 
 pub const HEATMAP_MISMATCH_COLOR: Rgba<u8> = Rgba([255, 0, 85, 255]);
 
-fn golden_master_path(rel_subpath: &str) -> Option<PathBuf> {
-    const PATHS: &[&str] = &[
-        "tests/fixtures/visual_references",
-        "target/visual_references",
-    ];
-    PATHS
-        .iter()
-        .map(|p| PathBuf::from(p).join(rel_subpath))
-        .find(|p| p.exists())
-}
-
 /// Computes Structural Similarity Index (SSIM) per Wang et al. (2004) using non-overlapping blocks.
 #[must_use]
 pub fn compute_ssim(img_a: &DynamicImage, img_b: &DynamicImage, window_size: usize) -> f64 {
@@ -200,82 +189,62 @@ pub fn save_visual_diff_artifacts(
     Ok(out)
 }
 
-#[test]
-fn test_grafia_01_corner_node_pixel_metrics_parity() {
-    let theme = GrafiaTheme::sonoma_default();
-    assert_eq!(theme.edit_canvas.node_size_dp, 7.0);
-    assert_eq!(theme.edit_canvas.corner_node_color, "#2B78E4");
-
-    if let Some(path) = golden_master_path("07_Canvas_Node_Sharp_CornerPoint.png") {
-        let img = image::open(&path).expect("Load golden master sharp corner");
-        let (w, h) = img.dimensions();
-        assert!(
-            w > 0 && h > 0,
-            "Golden master image must have positive dimensions"
-        );
+fn create_solid_image(width: u32, height: u32, color: Rgba<u8>) -> DynamicImage {
+    let mut buf = ImageBuffer::new(width, height);
+    for pixel in buf.pixels_mut() {
+        *pixel = color;
     }
+    DynamicImage::ImageRgba8(buf)
+}
+
+fn create_gradient_image(width: u32, height: u32) -> DynamicImage {
+    let mut buf = ImageBuffer::new(width, height);
+    for (x, y, pixel) in buf.enumerate_pixels_mut() {
+        let r = ((x * 255) / width.max(1)) as u8;
+        let g = ((y * 255) / height.max(1)) as u8;
+        let b = (((x + y) * 128) / (width + height).max(1)) as u8;
+        *pixel = Rgba([r, g, b, 255]);
+    }
+    DynamicImage::ImageRgba8(buf)
 }
 
 #[test]
-fn test_grafia_02_smooth_node_pixel_metrics_parity() {
-    let theme = GrafiaTheme::sonoma_default();
-    assert_eq!(theme.edit_canvas.node_size_dp, 7.0);
-    assert_eq!(theme.edit_canvas.smooth_node_color, "#3CAD66");
+fn test_adversarial_ssim_and_pmr_identity_invariance_and_bounds() {
+    let img = create_gradient_image(128, 128);
+    let ssim = compute_ssim(&img, &img, SSIM_DEFAULT_WINDOW_SIZE);
+    assert!((ssim - 1.0).abs() < 1e-9);
+    let (pmr, heatmap) = compute_pmr_and_diff_heatmap(&img, &img, PMR_COLOR_TOLERANCE);
+    assert_eq!(pmr, 0.0);
+    assert!(heatmap.pixels().all(|p| *p != HEATMAP_MISMATCH_COLOR));
 
-    if let Some(path) = golden_master_path("06_Canvas_Node_Smooth_OptionToggle.png") {
-        let img = image::open(&path).expect("Load golden master smooth node");
-        let (w, h) = img.dimensions();
-        assert!(w > 0 && h > 0);
+    for level in [0, 1, 128, 255] {
+        let solid = create_solid_image(32, 32, Rgba([level, level, level, 255]));
+        assert!((compute_ssim(&solid, &solid, SSIM_DEFAULT_WINDOW_SIZE) - 1.0).abs() < 1e-9);
     }
-}
 
-#[test]
-fn test_grafia_03_bcp_handle_pixel_metrics_parity() {
-    let theme = GrafiaTheme::sonoma_default();
-    assert_eq!(theme.edit_canvas.bcp_handle_size_dp, 6.0);
-    assert_eq!(theme.edit_canvas.bcp_handle_color, "#8C6845");
-    assert_eq!(theme.edit_canvas.bcp_line_color, "#B49A80");
+    let black = create_solid_image(64, 64, Rgba([0, 0, 0, 255]));
+    let white = create_solid_image(64, 64, Rgba([255, 255, 255, 255]));
+    assert!((0.0..0.001).contains(&compute_ssim(&black, &white, SSIM_DEFAULT_WINDOW_SIZE)));
+    let (pmr_bw, _) = compute_pmr_and_diff_heatmap(&black, &white, PMR_COLOR_TOLERANCE);
+    assert_eq!(pmr_bw, 1.0);
 
-    if let Some(path) = golden_master_path("05_Canvas_Pen_Bezier_Handles_Dragging.png") {
-        let img = image::open(&path).expect("Load golden master BCP handles");
-        let (w, h) = img.dimensions();
-        assert!(w > 0 && h > 0);
-    }
-}
+    let non_mult = create_gradient_image(37, 43);
+    assert!((compute_ssim(&non_mult, &non_mult, 0) - 1.0).abs() < 1e-9);
+    assert!((compute_ssim(&non_mult, &non_mult, 1) - 1.0).abs() < 1e-9);
+    assert_eq!(compute_ssim(&non_mult, &non_mult, 64), 1.0);
 
-#[test]
-fn test_grafia_04_shape_canvas_sidebar_row_height() {
-    let theme = GrafiaTheme::sonoma_default();
-    assert_eq!(theme.shape_canvas.row_height_dp, 20.0);
-    assert_eq!(theme.shape_canvas.header_height_dp, 22.0);
-    assert_eq!(theme.shape_canvas.accent_selection_color, "#007AFF");
-    assert_eq!(theme.shape_canvas.selection_corner_radius_dp, 4.0);
+    let base = create_solid_image(10, 10, Rgba([100, 100, 100, 255]));
+    let delta_12 = create_solid_image(10, 10, Rgba([112, 112, 112, 255]));
+    let delta_13 = create_solid_image(10, 10, Rgba([113, 100, 100, 255]));
+    assert_eq!(compute_pmr_and_diff_heatmap(&base, &delta_12, 12).0, 0.0);
+    assert_eq!(compute_pmr_and_diff_heatmap(&base, &delta_13, 12).0, 1.0);
 
-    if let Some(path) = golden_master_path("01b_LeftSidebar_Panel_State2_LayersShapes.png") {
-        let img = image::open(&path).expect("Load golden master State 2 sidebar");
-        let (w, h) = img.dimensions();
-        assert!(w >= 240, "Sidebar width in golden master must be >= 240 px");
-        assert!(
-            h >= 400,
-            "Sidebar height in golden master must be >= 400 px"
-        );
-    }
-}
-
-#[test]
-fn test_grafia_05_thumbnail_aspect_ratio_containment() {
-    let theme = GrafiaTheme::sonoma_default();
-    assert_eq!(theme.shape_canvas.thumbnail_width_dp, 24.0);
-    assert_eq!(theme.shape_canvas.thumbnail_height_dp, 16.0);
-    assert_eq!(theme.shape_canvas.thumbnail_padding_dp, 2.0);
-
-    let net_w =
-        theme.shape_canvas.thumbnail_width_dp - (2.0 * theme.shape_canvas.thumbnail_padding_dp);
-    let net_h =
-        theme.shape_canvas.thumbnail_height_dp - (2.0 * theme.shape_canvas.thumbnail_padding_dp);
-
-    assert_eq!(net_w, 20.0);
-    assert_eq!(net_h, 12.0);
+    let img_100 = create_solid_image(100, 100, Rgba([50, 50, 50, 255]));
+    let img_101 = create_solid_image(101, 100, Rgba([50, 50, 50, 255]));
+    assert!(std::panic::catch_unwind(|| compute_ssim(&img_100, &img_101, 8)).is_err());
+    assert!(
+        std::panic::catch_unwind(|| compute_pmr_and_diff_heatmap(&img_100, &img_101, 12)).is_err()
+    );
 }
 
 #[test]

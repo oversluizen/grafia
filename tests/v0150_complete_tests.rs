@@ -720,6 +720,7 @@ fn tc_v0150_004_on_canvas_smart_corner_radius_pin_and_open_stroke_sublayers() {
     );
 
     // 2. Select Corner NodeId(10) at (120, 160) -> SmartCornerRadiusPin must appear along inward bisector (+1/sqrt(2), +1/sqrt(2)):
+    state.show_smart_corner_pins = true;
     state.activate_tool(CanvasTool::Select);
     state.selected_nodes = vec![NodeId(10)];
     let pins = state.compute_smart_corner_radius_pins();

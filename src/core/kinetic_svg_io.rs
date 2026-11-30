@@ -202,6 +202,22 @@ pub(crate) fn parse_group_symbol_tag(node: XmlNode<'_, '_>) -> SymbolLayerTag {
     }
 }
 
+fn write_xml_attr_escaped(out: &mut String, raw: &str) {
+    for ch in raw.chars() {
+        if ch.is_control() {
+            continue;
+        }
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            c => out.push(c),
+        }
+    }
+}
+
 pub(crate) fn export_group_tag_attrs(
     out: &mut String,
     idx: usize,
@@ -227,10 +243,11 @@ pub(crate) fn export_group_tag_attrs(
     } else {
         0.0
     };
+    out.push_str("  <g id=\"");
+    write_xml_attr_escaped(out, &sub.name);
     let _ = write!(
         out,
-        "  <g id=\"{}\" data-layer-group=\"{}\" data-hierarchy=\"{}\" data-draw-direction=\"{}\" data-knockout-margin=\"{:.4}\" data-phase-offset=\"{:.4}\" data-variable-color=\"{}\" data-pulse-participates=\"{}\" data-draw-order=\"{}\" data-opacity=\"{:.4}\" data-rgba=\"{},{},{},{}\"",
-        sub.name,
+        "\" data-layer-group=\"{}\" data-hierarchy=\"{}\" data-draw-direction=\"{}\" data-knockout-margin=\"{:.4}\" data-phase-offset=\"{:.4}\" data-variable-color=\"{}\" data-pulse-participates=\"{}\" data-draw-order=\"{}\" data-opacity=\"{:.4}\" data-rgba=\"{},{},{},{}\"",
         tag.layer_group,
         tag.hierarchy_level.as_svg_attr(),
         tag.draw_direction.as_svg_attr(),

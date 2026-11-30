@@ -124,31 +124,39 @@ impl GrafiaCanvasState {
             self.curve_harmony.active_mirror_axis = crate::core::ActiveMirrorAxis::None;
             self.curve_harmony.show_stem_gauge = false;
             self.curve_harmony.show_visual_centroid = false;
+            self.curve_harmony.round_overshoot_upm = None;
+            self.curve_harmony.quick_preview_on_drag = false;
+            self.curve_harmony.active_tangent_snap = None;
             self.icon_studio.kinetic.playing = false;
             self.icon_studio.radial_symmetry.fold_count = 1;
             self.icon_studio.variable_width_strokes.clear();
         }
     }
 
-    /// Returns `true` when on-canvas `SmartCornerRadiusPin` handles are permitted in the current profile and overlay state (`SPEC-019 §M8.1`).
+    /// Returns `true` when on-canvas `SmartCornerRadiusPin` handles are permitted in the current profile and overlay state (`SPEC-019 §M8.1 & §M9.1`).
     #[must_use]
     pub fn has_smart_corner_pins_active(&self) -> bool {
         self.surface_profile != crate::adapters::state::CanvasSurfaceProfile::Glyphs4Typography
             && (self.show_smart_corner_pins
                 || !self.curve_harmony.smart_corners.is_empty()
-                || !self.color_sublayers.is_empty()
                 || self.active_tool == CanvasTool::ShapeBuilder)
     }
 
-    /// Computes on-canvas `SmartCornerRadiusPin` handles for selected or active `Corner` nodes (`SPEC-017 §2.7`, `SPEC-019 §M8.1`).
+    /// Computes on-canvas `SmartCornerRadiusPin` handles for selected or active `Corner` nodes (`SPEC-017 §2.7`, `SPEC-019 §M8.1 & §M9.1`).
     #[must_use]
     pub fn compute_smart_corner_radius_pins(&self) -> Vec<SmartCornerRadiusPin> {
         if !self.has_smart_corner_pins_active() {
             return Vec::new();
         }
+        let selected_for_pins =
+            if self.show_smart_corner_pins || self.active_tool == CanvasTool::ShapeBuilder {
+                &self.selected_nodes[..]
+            } else {
+                &[]
+            };
         compute_smart_corner_radius_pins(
             &self.glyph.contours,
-            &self.selected_nodes,
+            selected_for_pins,
             &self.curve_harmony.smart_corners,
         )
     }

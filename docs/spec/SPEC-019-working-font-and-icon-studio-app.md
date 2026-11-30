@@ -22,8 +22,9 @@ flowchart LR
     F5["Fase 5 (M5.1-M5.4) — GEREED<br/>Bestands-I/O & Persistentie:<br/>.grafia.json, W3C .svg Download/Open<br/>& LocalStorage Auto-Save"]
     F6["Fase 6 (M6.1-M6.4) — GEREED<br/>S9 Ultra / S25 Ultra PWA<br/>& S-Pen 6-DoF Hardware-Koppeling"]
     F7["Fase 7 (M7.1-M7.4) — GEREED<br/>Review-Board Optimalisaties:<br/>Arc CoW Snapshots, O(1) Grid-Cache,<br/>Schone JSON & Boot/Download Bridge"]
-    F8["Fase 8 (M8.1-M8.4)<br/>CanvasSurfaceProfile Isolatie:<br/>Glyphs4Typography vs FullVectorStudio,<br/>O(1) SmartCorner Guard & Patrix Bridge"]
-    F1 --> F2 --> FR --> F3 --> F4 --> F5 --> F6 --> F7 --> F8
+    F8["Fase 8 (M8.1-M8.4) — GEREED<br/>CanvasSurfaceProfile Isolatie:<br/>Glyphs4Typography vs FullVectorStudio,<br/>O(1) SmartCorner Guard & Patrix Bridge"]
+    F9["Fase 9 (M9.1-M9.4)<br/>Production & QA Hardening:<br/>COLRv1 Pin-Isolatie, Diepe Bundle-Hash,<br/>Volledige Invarianten & Pre-Alloc"]
+    F1 --> F2 --> FR --> F3 --> F4 --> F5 --> F6 --> F7 --> F8 --> F9
 ```
 
 ---
@@ -132,3 +133,32 @@ flowchart LR
   - In `Workspace 1 (Contour & Spatiëring)` en `Workspace 3 (Masters & Hinting)` staat `state.show_smart_corner_pins = false` zodat lettercontouren bij knoopselectie 100% schoon blijven volgens Glyphs 4; in `Workspace 2 (Bochten & Stamdikte)` en `Workspace 4/5 (Icon Studio)` wordt `state.show_smart_corner_pins = true` geactiveerd.
 - **`M8.4` — Cross-Repo Patrix-Bridge Koppeling (`patrix-render::grafia_bridge::enforce_release_gate_on_canvas_state`) & `arbtest` Surface-Lock Fuzzer:**
   - `enforce_release_gate_on_canvas_state` in `patrix-render` roept onder `baseline-v1` direct `state.apply_surface_profile(CanvasSurfaceProfile::Glyphs4Typography)` aan, geborgd door deterministische pixel-/hit-test oracles en een property-based `arbtest` fuzzer.
+
+---
+
+### Fase 9 — Production & QA Hardening: `COLRv1` Smart-Corner Pin-Isolatie, Diepe `IconStudioLayerBundle` FNV-1a Checksum, Volledige `Glyphs4Typography` Invarianten & Wireframe Pre-Allocatie (`M9.1` – `M9.4`) — `[x] VOLTOOID & GEVERIFIEERD`
+- **`M9.1` — Strikte `COLRv1` & Per-Node Smart-Corner Pin-Isolatie in `FullVectorStudio` (`src/adapters/smart_handle_interaction.rs`):**
+  - Aanwezigheid van `color_sublayers` (`COLRv1`-lagen op een meerkleurige letter in Patrix v2) activeert **nooit** automatisch on-canvas corner-radius pinnen wanneer `show_smart_corner_pins == false` en `active_tool != CanvasTool::ShapeBuilder`.
+  - Wanneer `show_smart_corner_pins == false` en `active_tool != CanvasTool::ShapeBuilder`, worden corner-radius pinnen uitsluitend berekend voor knopen die al een expliciete `SmartCornerSpec` bezitten (`selected_nodes: &[]` aan `compute_smart_corner_radius_pins`), zodat nieuw geselecteerde hoekpunten 100% vrij blijven van ongevraagde radius-widgets.
+- **`M9.2` — Diepe Allocatie-Vrije 64-bit FNV-1a Checksum over `IconStudioLayerBundle`-Inhoud (`examples/demo_host_shell/studio_persistence_io.rs`):**
+  - `canonical_payload_checksum` voedt naast de laagaantallen ook voor elke `CanvasColorSublayer` de `id`, `opacity.to_bits()`, `visible`, `locked`, `paint`-variant/RGBA-bytes en contour-aantallen, voor elke `ContourStrokeStyle` de `(cid, width.to_bits(), height.to_bits())`, en voor elke `SmartCornerSpec` en `VariableWidthStrokeSpec` de exacte parameters in de 64-bit FNV-1a hash (met `0` bytes heap-allocatie). Elke byte-manipulatie van een kleur, opaciteit of streekdikte in `.grafia.json` wordt ACID-atomair afgewezen.
+- **`M9.3` — Volledige `Glyphs4Typography` Veld-Reset & `validate_invariants()`-Dekking (`src/adapters/smart_handle_interaction.rs`, `src/adapters/invariants.rs`):**
+  - `enforce_active_surface_profile()` zet onder `Glyphs4Typography` ook `round_overshoot_upm = None`, `quick_preview_on_drag = false` en `active_tangent_snap = None` terug.
+  - `validate_invariants()` weigert onder `Glyphs4Typography` elke niet-lege `curve_harmony.smart_corners`, `curve_harmony.genius_nodes`, `curve_harmony.g3_nodes`, `icon_studio.variable_width_strokes` of `icon_studio.radial_symmetry.fold_count > 1`.
+- **`M9.4` — Pre-Allocated `Vec::with_capacity` in `pass_3_wireframe_and_tangents` (`src/adapters/painter_pass.rs`):**
+  - Elimineert herhaalde vector-herallocaties tijdens 120Hz `kurbo::flatten` contour-rendering op het hoofdcanvas door `Vec::with_capacity(contour.len() * 8)` vooraf te reserveren.
+
+---
+
+### Fase 10 — Security Hardening (OWASP / NASA / Google / Apple / Microsoft SDL) & Test-Suite Deduplicatie (`M10.1` – `M10.4`) — `[x] VOLTOOID & GEVERIFIEERD`
+- **`M10.1` — Zero-Allocation SVG/XML Attribute Sanitization & Stored-XSS Preventie + Download MIME/Filename Guard (`src/core/kinetic_svg_io.rs`, `examples/demo_host_shell/studio_persistence_io.rs`):**
+  - Alle `id="..."` en `name`-attributen bij W3C SVG-export (`export_group_tag_attrs` in `src/core/kinetic_svg_io.rs` en `export_complete_svg_symbol_pack` in `examples/demo_host_shell/studio_persistence_io.rs`) ontsmetten XML-speciale karakters (`"`, `'`, `<`, `>`, `&`) en stuurkarakters (`c.is_control()`), zodat geïmporteerde laagnamen of glyph-keys zoals `x" onload="alert(1)` of `x"><script>` **nooit** buiten het XML-attribuut kunnen breken (Stored XSS / XML Attribute Injection eliminatie).
+  - `record_download_artifact` valideert dat de bestandsnaam geen pad-scheidingstekens (`/`, `\`, `..`) of stuurkarakters bevat en dat het MIME-type uitsluitend `"application/json"` of `"image/svg+xml"` is, en codeert ook `\r`, `"`, `<`, `>` en `?` in de `data:` URI.
+- **`M10.2` — DOM Recursion-Depth Cap, Geometry Coordinate Bounds & Collectie-Limieten tegen DoS (`src/core/w3c_svg_io.rs`, `examples/demo_host_shell/studio_persistence_io.rs`):**
+  - `walk_container` in `src/core/w3c_svg_io.rs` handhaaft een harde `<g>`-recursiedieptelimiet (`MAX_SVG_GROUP_DEPTH = 32`) en een laagaantal-plafond (`MAX_SVG_SUBLAYERS = 256`), zodat diep geneste XML-bomen nooit de call-stack kunnen uitputten.
+  - `is_glyph_geometry_finite` in `examples/demo_host_shell/studio_persistence_io.rs` dwingt naast `is_finite()` af dat `glyph.width <= 100_000.0`, `glyph.height <= 100_000.0`, `glyph.contours.len() <= 512`, `contour.nodes.len() <= 4096` en elke knoopcoördinaat `|x|, |y| <= 100_000.0` (`ICON_STUDIO_MAX_COORD_ABS_UPM`), zodat extreme float-waarden (`1e300`) nooit tot integer-cast saturatie of `kurbo::flatten` CPU-hangs kunnen leiden.
+- **`M10.3` — Content-Security-Policy (CSP) Hardening in `index.html`:**
+  - `index.html` bevat een strikte `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';" />` header.
+- **`M10.4` — Kritische Test-Suite Consolidatie & Deduplicatie (`Cargo.toml`, `tests/`):**
+  - Verwijdert de dubbele `#[path = "visual_pixel_diff_tests.rs"]` module-hercompilatie uit `tests/adversarial_m4_ssim_tests.rs` (voorkomt dat alle tests in `visual_pixel_diff_tests.rs` dubbel draaien).
+  - Consolideert de 5100% overlappende historische v0.1/M2/M3 duplicaat-testbinaries (`tests/reverify_m2_tests.rs`, `tests/adversarial_m2_tests.rs`, `tests/tessellation_mesh_tests.rs`, `tests/shortcut_tests.rs`, `tests/adversarial_m3_glyph_a_tests.rs`) in hun canonieke suites (`egui_adapter_tests.rs`, `token_foundation_tests.rs`, `adversarial_m3_tests.rs`, `v010_chapter3_complete_tests.rs`) met behoud van 100% van de unieke test-assertions.

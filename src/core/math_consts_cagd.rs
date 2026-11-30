@@ -251,3 +251,7 @@ pub const SVG_RED_COLOR_RGBA: [u8; 4] = [239, 68, 68, 255];
 pub const SVG_GREEN_COLOR_RGBA: [u8; 4] = [34, 197, 94, 255];
 pub const SVG_BLUE_COLOR_RGBA: [u8; 4] = [59, 130, 246, 255];
 pub const LYON_FILL_TESSELLATION_TOLERANCE_DP: f32 = 0.005;
+pub const FEATHER_SKIRT_WIDTH_DP: f32 = 0.65;
+pub const FEATHER_MITER_MIN_COS: f32 = 0.75;
+pub const MAX_SVG_GROUP_DEPTH: usize = 32;
+pub const MAX_SVG_SUBLAYERS: usize = 256;

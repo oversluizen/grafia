@@ -881,3 +881,164 @@ fn tc_maturity_013_fase8_glyphs4_surface_profile_smart_corner_isolation_and_arbt
 
     verify_glyphs4_surface_profile_arbtest(&mut state, pin0_scr, pin0.pin_pt);
 }
+
+#[test]
+fn tc_maturity_014_fase9_colrv1_pin_isolation_deep_bundle_checksum_and_invariants() {
+    use grafia::CanvasSurfaceProfile;
+
+    // 1. M9.1: COLRv1 color_sublayers on a letter in FullVectorStudio must NOT auto-enable SmartCornerRadiusPins
+    let mut st = GrafiaCanvasState::init_glyph_a();
+    assert_eq!(st.surface_profile, CanvasSurfaceProfile::FullVectorStudio);
+    assert!(!st.show_smart_corner_pins);
+    st.set_color_sublayers(vec![CanvasColorSublayer {
+        id: 1,
+        name: "ColrV1GlyphLayer".to_owned(),
+        contours: st.glyph.contours.clone(),
+        paint: ColorLayerPaint::Solid {
+            rgba: [220, 50, 47, 255],
+        },
+        opacity: 1.0,
+        visible: true,
+        locked: false,
+    }]);
+    st.select_all_nodes();
+    assert!(
+        st.compute_smart_corner_radius_pins().is_empty(),
+        "M9.1: COLRv1 color_sublayers must NOT auto-spawn corner-radius pins when show_smart_corner_pins is false"
+    );
+
+    // When a single node has an explicit SmartCornerSpec and show_smart_corner_pins is false,
+    // ONLY that single node gets a pin (other selected corner nodes must stay clean):
+    let first_corner_id = st.contours[0][0].id;
+    st.set_smart_corner(SmartCornerSpec {
+        node_id: first_corner_id,
+        radius_upm: 18.0,
+    });
+    let explicit_pins = st.compute_smart_corner_radius_pins();
+    assert_eq!(
+        explicit_pins.len(),
+        1,
+        "M9.1: Only the node with an explicit SmartCornerSpec may show a pin when show_smart_corner_pins is false"
+    );
+    assert_eq!(explicit_pins[0].node_id, first_corner_id);
+
+    // 2. M9.2: Deep zero-allocation FNV-1a checksum over IconStudioLayerBundle RGBA / opacity / stroke contents
+    let mut app = demo_app::GrafiaVectorCanvasDemo::new();
+    let _ic = app
+        .host
+        .create_new_glyph_or_icon(true, &mut app.state, &mut app.theme);
+    let _ = app
+        .host
+        .add_color_sublayer_from_active_contours(&mut app.state);
+    assert!(app
+        .host
+        .set_selected_sublayer_swatch_rgba([52, 116, 178, 240], &mut app.state));
+    let json = app.host.export_project_to_grafia_json(&app.state);
+    let tampered_rgba = json.replacen("[52,116,178,240]", "[52,116,179,240]", 1);
+    assert_ne!(tampered_rgba, json);
+    assert_eq!(
+        app.host
+            .import_project_from_grafia_json(&tampered_rgba, &mut app.state, &mut app.theme),
+        Err("FNV-1a checksum mismatch"),
+        "M9.2: Mutating a single RGBA byte inside icon_layer_bundles must be rejected by FNV-1a checksum"
+    );
+
+    // 3. M9.3: Complete Glyphs4Typography field reset & validate_invariants coverage
+    st.curve_harmony.round_overshoot_upm = Some(14.0);
+    st.curve_harmony.quick_preview_on_drag = true;
+    st.apply_surface_profile(CanvasSurfaceProfile::Glyphs4Typography);
+    assert!(
+        st.curve_harmony.round_overshoot_upm.is_none() && !st.curve_harmony.quick_preview_on_drag
+    );
+    assert!(st.validate_invariants().is_ok());
+
+    st.curve_harmony.smart_corners.push(SmartCornerSpec {
+        node_id: first_corner_id,
+        radius_upm: 12.0,
+    });
+    assert!(st.validate_invariants().is_err());
+    st.enforce_active_surface_profile();
+    assert!(st.validate_invariants().is_ok());
+
+    st.icon_studio.radial_symmetry.fold_count = 4;
+    assert!(st.validate_invariants().is_err());
+    st.enforce_active_surface_profile();
+    assert!(st.validate_invariants().is_ok());
+}
+
+#[test]
+fn tc_maturity_015_fase10_security_svg_xss_recursion_and_coord_bounds_hardening() {
+    use grafia::core::{export_w3c_icon_svg, import_w3c_icon_svg};
+    use std::collections::BTreeMap;
+
+    // 1. M10.1: XML attribute injection / Stored XSS in sublayer.name must be sanitized on SVG export
+    let st = GrafiaCanvasState::init_glyph_a();
+    let xss_sublayers = vec![CanvasColorSublayer {
+        id: 1,
+        name: "bad\" onload=\"alert(1)\"><script href=\"evil.js\"/>".to_owned(),
+        contours: st.glyph.contours.clone(),
+        paint: ColorLayerPaint::Solid {
+            rgba: [20, 40, 80, 255],
+        },
+        opacity: 1.0,
+        visible: true,
+        locked: false,
+    }];
+    let exported_svg = export_w3c_icon_svg(&xss_sublayers, &[], &BTreeMap::new());
+    assert!(
+        !exported_svg.contains("onload=\"alert(1)\"") && !exported_svg.contains("<script"),
+        "M10.1: SVG export must sanitize sublayer id/name attributes against XML injection: {exported_svg}"
+    );
+    assert!(
+        import_w3c_icon_svg(&exported_svg).is_ok(),
+        "M10.1: Exported SVG with sanitized id must remain 100% valid parseable XML"
+    );
+
+    // Also test symbol-pack export with malicious glyph_library key & download filename/MIME guard
+    let mut app = demo_app::GrafiaVectorCanvasDemo::new();
+    let sample_glyph = app.state.glyph.clone();
+    app.host
+        .glyph_library
+        .insert("sym\" onload=\"evil()\"><script/>".to_owned(), sample_glyph);
+    let pack_svg = app.host.export_complete_svg_symbol_pack(&app.state);
+    assert!(
+        !pack_svg.contains("onload=\"evil()\"") && !pack_svg.contains("<script"),
+        "M10.1: SVG symbol pack export must sanitize symbol id against XML attribute injection"
+    );
+    app.host.last_downloaded_artifact = None;
+    app.host
+        .record_download_artifact("../etc/passwd", "text/html", "<script/>");
+    assert!(
+        app.host.last_downloaded_artifact.is_none(),
+        "M10.1: record_download_artifact must reject path-traversal filenames and disallowed MIME types"
+    );
+
+    // 2. M10.2a: Deeply nested <g> bomb (e.g. 64 nested <g> elements) must be rejected cleanly without stack overflow
+    let mut deep_svg =
+        String::from("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\">");
+    for _ in 0..64 {
+        deep_svg.push_str("<g>");
+    }
+    deep_svg.push_str("<rect x=\"10\" y=\"10\" width=\"100\" height=\"100\"/>");
+    for _ in 0..64 {
+        deep_svg.push_str("</g>");
+    }
+    deep_svg.push_str("</svg>");
+    assert!(
+        import_w3c_icon_svg(&deep_svg).is_err(),
+        "M10.2: SVG with >32 nested <g> groups must be rejected to prevent recursion stack overflow"
+    );
+
+    // 3. M10.2b: Extreme finite coordinate (1e250) in .grafia.json must be rejected by coordinate bounds check
+    let mut app2 = demo_app::GrafiaVectorCanvasDemo::new();
+    if let Some(g) = app2.host.glyph_library.get_mut("O") {
+        g.contours[0].nodes[0].point.x.0 = 1.0e250;
+    }
+    let extreme_json = app2.host.export_project_to_grafia_json(&app2.state);
+    assert_eq!(
+        app2.host
+            .import_project_from_grafia_json(&extreme_json, &mut app2.state, &mut app2.theme),
+        Err("Archive contains invalid geometry"),
+        "M10.2: Extreme coordinates (|x| > 100_000 UPM) must be rejected before flatten/rasterization"
+    );
+}

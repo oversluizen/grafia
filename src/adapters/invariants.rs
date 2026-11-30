@@ -9,18 +9,10 @@ impl GrafiaCanvasState {
         &self,
     ) -> Result<std::collections::HashSet<crate::core::NodeId>, String> {
         if self.contours.len() != self.paths.len() {
-            return Err(format!(
-                "Invariant violated: contours.len() ({}) != paths.len() ({})",
-                self.contours.len(),
-                self.paths.len()
-            ));
+            return Err("Invariant violated: contours.len() != paths.len()".into());
         }
         if self.contours.len() != self.glyph.contours.len() {
-            return Err(format!(
-                "Invariant violated: contours.len() ({}) != glyph.contours.len() ({})",
-                self.contours.len(),
-                self.glyph.contours.len()
-            ));
+            return Err("Invariant violated: contours.len() != glyph.contours.len()".into());
         }
         let pen_idle = self.pen_state == PenToolState::Idle;
         let mut all_ids = std::collections::HashSet::new();
@@ -33,19 +25,16 @@ impl GrafiaCanvasState {
             let closed = self.is_contour_closed(idx);
             if closed != glyph_contour.closed {
                 return Err(format!(
-                    "Invariant violated: contour[{idx}] is_contour_closed ({closed}) != glyph.contours[{idx}].closed ({})",
-                    glyph_contour.closed
+                    "Invariant violated: contour[{idx}] closed mismatch"
                 ));
             }
             if contour.len() != glyph_contour.nodes.len() || contour != &glyph_contour.nodes {
-                return Err(format!(
-                    "Invariant violated: contours[{idx}] out of sync with glyph.contours[{idx}].nodes"
-                ));
+                return Err(format!("Invariant violated: contours[{idx}] out of sync"));
             }
             for node in contour {
                 if !all_ids.insert(node.id) {
                     return Err(format!(
-                        "Invariant violated: duplicate NodeId {:?} across contours",
+                        "Invariant violated: duplicate NodeId {:?}",
                         node.id
                     ));
                 }
@@ -385,6 +374,17 @@ impl GrafiaCanvasState {
             if self.show_smart_corner_pins || self.power_nudge_enabled || self.show_tunni_lines {
                 return Err(
                     "Invariant violated: non-Glyphs4 overlay flags active in Glyphs4Typography profile"
+                        .into(),
+                );
+            }
+            if !self.curve_harmony.smart_corners.is_empty()
+                || !self.curve_harmony.genius_nodes.is_empty()
+                || !self.curve_harmony.g3_nodes.is_empty()
+                || !self.icon_studio.variable_width_strokes.is_empty()
+                || self.icon_studio.radial_symmetry.fold_count > 1
+            {
+                return Err(
+                    "Invariant violated: v2 curve_harmony or icon_studio state active in Glyphs4Typography profile"
                         .into(),
                 );
             }

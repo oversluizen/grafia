@@ -289,7 +289,8 @@ impl<'a> CanvasPainter<'a> {
                 continue;
             }
             let is_closed = self.state.is_contour_closed(c_idx);
-            let mut points: Vec<Pos2> = Vec::new();
+            let mut points: Vec<Pos2> =
+                Vec::with_capacity(contour.len() * crate::core::math_consts::SVG_HEX_RGBA_LEN);
             if let Some(bez_path) = self.state.paths.get(c_idx) {
                 kurbo::flatten(bez_path.iter(), CURVE_FLATTEN_TOLERANCE, |el| match el {
                     PathEl::MoveTo(p) | PathEl::LineTo(p) => {
