@@ -1,0 +1,19 @@
+{
+  "name": "Grafia Font & Icon Studio",
+  "short_name": "Grafia Studio",
+  "description": "100% Rust/WASM Typography & Vector Icon Studio with Apple Liquid Glass, Bimanual Thumb HUD & S-Pen 6-DoF.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F5F7",
+  "theme_color": "#F5F5F7",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23F5F5F7'/%3E%3Ccircle cx='256' cy='256' r='176' fill='none' stroke='%23007AFF' stroke-width='28'/%3E%3Cpath d='M168 352 L256 144 L344 352 Z' fill='none' stroke='%231D1D1F' stroke-width='26' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

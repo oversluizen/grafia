@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#F5F5F7" />
+  <link rel="manifest" href="./manifest.json" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
@@ -115,18 +117,32 @@
     //    Forwarding stylus (pointerType === 'pen') pointermove -> document mousemove and pointercancel -> pointerup
     //    enables smooth 120Hz/240Hz stylus handle dragging across iPadOS, Android, and Windows tablets.
     const hasTouchEvents = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    const SPEN_PALM_REJECT_WINDOW_MS = 350;
+    let lastPenActiveMs = 0;
+
     window.addEventListener('pointerdown', (ev) => {
-      if (hasTouchEvents && ev.pointerType === 'touch') {
+      if (ev.pointerType === 'pen') {
+        lastPenActiveMs = performance.now();
+      } else if (hasTouchEvents && ev.pointerType === 'touch') {
         ev.stopImmediatePropagation();
       }
     }, { capture: true });
     window.addEventListener('pointerup', (ev) => {
-      if (hasTouchEvents && ev.pointerType === 'touch') {
+      if (ev.pointerType === 'pen') {
+        lastPenActiveMs = performance.now();
+      } else if (hasTouchEvents && ev.pointerType === 'touch') {
         ev.stopImmediatePropagation();
       }
     }, { capture: true });
+    window.addEventListener('touchstart', (ev) => {
+      if (performance.now() - lastPenActiveMs <= SPEN_PALM_REJECT_WINDOW_MS) {
+        ev.stopImmediatePropagation();
+        ev.preventDefault();
+      }
+    }, { capture: true, passive: false });
     window.addEventListener('pointermove', (ev) => {
       if (ev.pointerType === 'pen') {
+        lastPenActiveMs = performance.now();
         document.dispatchEvent(new MouseEvent('mousemove', {
           clientX: ev.clientX,
           clientY: ev.clientY,

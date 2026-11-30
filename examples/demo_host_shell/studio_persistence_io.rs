@@ -1,13 +1,16 @@
-//! `SPEC-019` Fase 5 (`M5.1`..`M5.4`): NASA/Google/Apple/Sun/Microsoft/Linux/Oracle/AWS/Meta
-//! Schema-Versioned & FNV-1a Checksummed `.grafia.json` Project I/O, 2-Way W3C `.svg` Import/Export,
-//! `O(1)` Generation-Guarded Drag-Debounced Auto-Save, Factory Reset & SVG Symbol-Pack Bundle Export.
+//! `SPEC-019` Fase 5 & 6 (`M5.1`..`M6.4`): NASA/Google/Apple/Sun/Microsoft/Linux/Oracle/AWS/Meta
+//! Schema-Versioned & FNV-1a Checksummed `.grafia.json` Project I/O, Finite-Geometry ACID Sanitizer,
+//! 2-Way W3C `.svg` I/O, `O(1)` Drag-Debounced `localStorage` Auto-Save, Factory Reset, SVG Symbol-Pack
+//! Bundle Export, and S-Pen 6-DoF Pressure/Tilt + Palm-Rejection Engine.
 
 use super::sonoma_top_bar::section_header_text;
 use super::{IconStudioLayerBundle, MockFontHost, StudioCanvasTab};
 use egui::Ui;
 use egui_macview::MacTheme;
-use grafia::adapters::GrafiaCanvasState;
-use grafia::core::{contour_to_bezpath_with_splines, Glyph};
+use grafia::adapters::{CanvasTool, GrafiaCanvasState};
+use grafia::core::{
+    contour_to_bezpath_with_splines, Glyph, LineCapStyle, VariableWidthStrokeSpec, WidthNodeSample,
+};
 use grafia::tokens::GrafiaTheme;
 use kurbo::PathEl;
 use serde::{Deserialize, Serialize};
@@ -15,10 +18,13 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 pub const STUDIO_ARCHIVE_SCHEMA_VERSION: u32 = 1;
+pub const SPEN_PALM_REJECTION_WINDOW_SEC: f64 = 0.35;
 const MAX_ARCHIVE_JSON_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMPORT_SVG_BYTES: usize = 2 * 1024 * 1024;
 const FNV1A_64_OFFSET_BASIS: u64 = 14_695_981_039_346_656_037;
 const FNV1A_64_PRIME: u64 = 1_099_511_628_211;
+#[cfg(target_arch = "wasm32")]
+const LOCAL_STORAGE_KEY: &str = "grafia.studio_project.v1";
 
 #[must_use]
 pub fn fnv1a_64_checksum(bytes: &[u8]) -> u64 {
@@ -28,6 +34,14 @@ pub fn fnv1a_64_checksum(bytes: &[u8]) -> u64 {
         hash = hash.wrapping_mul(FNV1A_64_PRIME);
     }
     hash
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SPen6DofSample {
+    pub pressure: f64,
+    pub tilt_x_deg: f64,
+    pub tilt_y_deg: f64,
+    pub timestamp_sec: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,6 +62,12 @@ pub struct StudioProjectArchive {
 }
 
 #[rustfmt::skip]
+fn is_glyph_geometry_finite(g: &Glyph) -> bool {
+    g.width.is_finite() && g.height.is_finite() && g.width >= 0.0 && g.height >= 0.0
+        && g.contours.iter().flat_map(|c| &c.nodes).all(|n| n.point.x.0.is_finite() && n.point.y.0.is_finite())
+}
+
+#[rustfmt::skip]
 fn append_contour_svg_path_d(d: &mut String, g: &Glyph) {
     for c in g.contours.iter().filter(|c| c.visible && c.nodes.len() >= 2) {
         let bez = contour_to_bezpath_with_splines(&c.nodes, c.closed, 0.0, &[]);
@@ -64,7 +84,6 @@ fn append_contour_svg_path_d(d: &mut String, g: &Glyph) {
 }
 
 impl MockFontHost {
-    /// Serializes the entire `StudioProject` into a schema-versioned, FNV-1a checksummed `.grafia.json` archive (`M5.1`).
     #[rustfmt::skip]
     pub fn export_project_to_grafia_json(&mut self, state: &GrafiaCanvasState) -> String {
         self.sync_active_glyph_to_library(state);
@@ -79,48 +98,30 @@ impl MockFontHost {
         };
         let payload_json = serde_json::to_string(&payload).unwrap_or_default();
         let fnv1a_checksum = fnv1a_64_checksum(payload_json.as_bytes());
-        let archive = StudioProjectArchive {
-            schema_version: STUDIO_ARCHIVE_SCHEMA_VERSION,
-            fnv1a_checksum,
-            payload_json,
-        };
+        let archive = StudioProjectArchive { schema_version: STUDIO_ARCHIVE_SCHEMA_VERSION, fnv1a_checksum, payload_json };
         let out = serde_json::to_string(&archive).unwrap_or_default();
         self.last_project_json = out.clone();
-        self.push_log(format!("M5.1: Project geëxporteerd naar .grafia.json ({} bytes, crc={fnv1a_checksum:016x})", out.len()));
+        self.push_log(format!("M5.1: Project geëxporteerd naar .grafia.json ({} bytes)", out.len()));
         out
     }
 
-    /// Atomically validates and restores a `.grafia.json` archive (`M5.1`). On any corruption or mismatch, existing state is 100% untouched.
     #[rustfmt::skip]
     pub fn import_project_from_grafia_json(&mut self, raw_json: &str, state: &mut GrafiaCanvasState, theme: &mut GrafiaTheme) -> Result<usize, &'static str> {
-        if raw_json.is_empty() || raw_json.len() > MAX_ARCHIVE_JSON_BYTES {
-            return Err("Archive size out of bounds");
-        }
+        if raw_json.is_empty() || raw_json.len() > MAX_ARCHIVE_JSON_BYTES { return Err("Archive size out of bounds"); }
         let arch: StudioProjectArchive = serde_json::from_str(raw_json).map_err(|_| "Invalid outer archive JSON")?;
-        if arch.schema_version != STUDIO_ARCHIVE_SCHEMA_VERSION {
-            return Err("Unsupported schema_version");
-        }
-        if fnv1a_64_checksum(arch.payload_json.as_bytes()) != arch.fnv1a_checksum {
-            return Err("FNV-1a checksum mismatch (corrupted payload)");
-        }
+        if arch.schema_version != STUDIO_ARCHIVE_SCHEMA_VERSION { return Err("Unsupported schema_version"); }
+        if fnv1a_64_checksum(arch.payload_json.as_bytes()) != arch.fnv1a_checksum { return Err("FNV-1a checksum mismatch"); }
         let payload: StudioProjectPayload = serde_json::from_str(&arch.payload_json).map_err(|_| "Invalid inner payload JSON")?;
-        if payload.glyph_library.is_empty() {
-            return Err("Archive glyph_library cannot be empty");
-        }
+        if payload.glyph_library.is_empty() { return Err("Archive glyph_library cannot be empty"); }
+        if !payload.glyph_library.values().all(is_glyph_geometry_finite) { return Err("Archive contains non-finite geometry"); }
         let count = payload.glyph_library.len();
         self.glyph_library = payload.glyph_library;
         self.icon_layer_bundles = payload.icon_layer_bundles;
         self.kerning_pairs.clear();
         for (l, r, v) in payload.kerning_pairs {
-            if !l.is_empty() && !r.is_empty() {
-                self.kerning_pairs.insert((l, r), v.clamp(-400, 400));
-            }
+            if !l.is_empty() && !r.is_empty() { self.kerning_pairs.insert((l, r), v.clamp(-400, 400)); }
         }
-        self.open_tabs = if payload.open_tabs.is_empty() {
-            vec![StudioCanvasTab::glyph("A")]
-        } else {
-            payload.open_tabs
-        };
+        self.open_tabs = if payload.open_tabs.is_empty() { vec![StudioCanvasTab::glyph("A")] } else { payload.open_tabs };
         self.active_tab_index = payload.active_tab_index.min(self.open_tabs.len() - 1);
         self.text_buffer = if payload.text_buffer.is_empty() { "AOVA".to_owned() } else { payload.text_buffer };
         self.load_tab_onto_canvas(self.active_tab_index, state, theme);
@@ -129,12 +130,13 @@ impl MockFontHost {
         Ok(count)
     }
 
-    /// Validated 2-way W3C `.svg` import into the active studio item (`M5.2`).
     #[rustfmt::skip]
     pub fn import_w3c_svg_into_studio(&mut self, svg_xml: &str, state: &mut GrafiaCanvasState) -> bool {
         let trimmed = svg_xml.trim();
-        if trimmed.is_empty() || trimmed.len() > MAX_IMPORT_SVG_BYTES || !trimmed.contains("<svg") {
-            return false;
+        if trimmed.is_empty() || trimmed.len() > MAX_IMPORT_SVG_BYTES || !trimmed.contains("<svg") { return false; }
+        if state.text_stream.slots.len() > 1 {
+            state.text_stream = grafia::core::CanvasTextStream::new();
+            if state.active_tool == CanvasTool::Text { state.activate_tool(CanvasTool::Select); }
         }
         let ok = state.import_kinetic_symbol_from_svg(trimmed);
         if ok {
@@ -145,37 +147,45 @@ impl MockFontHost {
         ok
     }
 
-    /// `O(1)` generation-guarded & drag-debounced auto-save (`M5.3`): zero allocations on idle frames or active pointer drags!
     #[rustfmt::skip]
     pub fn poll_debounced_autosave(&mut self, state: &GrafiaCanvasState) -> bool {
         let gen = state.content_generation();
-        if self.last_autosaved_generation == gen || state.is_interactive_drag_active() {
-            return false;
-        }
+        if self.last_autosaved_generation == gen || state.is_interactive_drag_active() { return false; }
         self.last_autosaved_generation = gen;
-        let _ = self.export_project_to_grafia_json(state);
+        let _json = self.export_project_to_grafia_json(state);
+        #[cfg(target_arch = "wasm32")]
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item(LOCAL_STORAGE_KEY, &_json);
+        }
         self.autosave_revision_count += 1;
         true
     }
 
-    /// Resets the studio catalog, kerning table, and open tabs to the clean factory project (`M5.3`).
     #[rustfmt::skip]
     pub fn reset_to_factory_studio_project(&mut self, state: &mut GrafiaCanvasState, theme: &mut GrafiaTheme) {
         self.glyph_library = Self::build_default_glyph_library();
         self.icon_layer_bundles.clear();
+        self.kerning_pairs.clear();
+        for ((l, r), v) in [("A", "O", -35), ("O", "A", -35), ("A", "S", -20), ("A", "V", -70), ("V", "A", -70)].map(|(l, r, v)| ((l, r), v)) {
+            self.kerning_pairs.insert((l.to_owned(), r.to_owned()), v);
+        }
+        self.text_buffer = "AOVA".to_owned();
         self.populate_extended_studio_catalog();
         self.open_tabs = vec![
             StudioCanvasTab::glyph("A"), StudioCanvasTab::glyph("O"),
             StudioCanvasTab::word_stream("AOVA"), StudioCanvasTab::glyph("wifi.signal"),
             StudioCanvasTab::glyph("mic.slash"),
         ];
+        #[cfg(target_arch = "wasm32")]
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.remove_item(LOCAL_STORAGE_KEY);
+        }
         (self.active_tab_index, self.show_font_grid_view) = (0, false);
         self.load_tab_onto_canvas(0, state, theme);
         self.last_autosaved_generation = state.content_generation();
-        self.push_log("M5.3: Standaard Studio Project hersteld (44+ items)");
+        self.push_log("M5.3: Standaard Studio Project hersteld (44+ items & kerning)");
     }
 
-    /// Exports the entire project catalog (`44+` glyphs & icons) as a self-contained W3C `<svg>` `<symbol>` sprite bundle (`M5.4`).
     #[rustfmt::skip]
     pub fn export_complete_svg_symbol_pack(&mut self, state: &GrafiaCanvasState) -> String {
         self.sync_active_glyph_to_library(state);
@@ -185,14 +195,47 @@ impl MockFontHost {
         for (k, g) in &self.glyph_library {
             d.clear();
             append_contour_svg_path_d(&mut d, g);
-            let w = g.width.max(100.0);
-            let h = g.height.max(100.0);
+            let (w, h) = (g.width.max(100.0), g.height.max(100.0));
             let _ = writeln!(out, "  <symbol id=\"{k}\" viewBox=\"0 0 {w:.0} {h:.0}\"><path d=\"{}\"/></symbol>", d.trim());
         }
         out.push_str("</svg>\n");
         self.last_exported_bundle_svg = out.clone();
-        self.push_log(format!("M5.4: Volledige SVG-Symbol-Bundle geëxporteerd ({} symbolen, {} bytes)", self.glyph_library.len(), out.len()));
+        self.push_log(format!("M5.4: Volledige SVG-Symbol-Bundle geëxporteerd ({} symbolen)", self.glyph_library.len()));
         out
+    }
+
+    /// Maps a 6-DoF S-Pen W3C `PointerEvent` (`pressure`, `tilt_x_deg`, `tilt_y_deg`) to active variable-width stroke pins (`M6.2`).
+    #[rustfmt::skip]
+    pub fn apply_spen_6dof_to_active_stroke(&mut self, sample: SPen6DofSample, state: &mut GrafiaCanvasState) -> Option<(f64, f64)> {
+        if !sample.pressure.is_finite() || !sample.tilt_x_deg.is_finite() || !sample.tilt_y_deg.is_finite() { return None; }
+        let cid = state.glyph.contours.last()?.id;
+        let p = sample.pressure.clamp(0.05, 1.0);
+        let tilt_asym = (sample.tilt_x_deg.clamp(-75.0, 75.0) / 75.0) * 18.0;
+        let base_w = 10.0 + p * 44.0;
+        let (wl, wr) = ((base_w - tilt_asym).clamp(4.0, 96.0), (base_w + tilt_asym).clamp(4.0, 96.0));
+        state.set_variable_width_stroke(VariableWidthStrokeSpec {
+            contour_id: cid,
+            samples: vec![
+                WidthNodeSample { arc_ratio_t: 0.0, width_left_upm: wl * 0.7, width_right_upm: wr * 0.7 },
+                WidthNodeSample { arc_ratio_t: 0.5, width_left_upm: wl, width_right_upm: wr },
+                WidthNodeSample { arc_ratio_t: 1.0, width_left_upm: wl * 0.6, width_right_upm: wr * 0.6 },
+            ],
+            cap_style: LineCapStyle::Round,
+        });
+        state.drag_transients.touch_state.last_touch_event_time_sec = sample.timestamp_sec.max(0.0);
+        Some((wl, wr))
+    }
+
+    /// Returns `true` when a finger/palm touch at `touch_time_sec` must be rejected due to active S-Pen hover/contact (`M6.3`).
+    #[must_use]
+    pub fn should_reject_palm_touch_during_spen_hover(
+        last_spen_time_sec: f64,
+        touch_time_sec: f64,
+    ) -> bool {
+        last_spen_time_sec.is_finite()
+            && touch_time_sec.is_finite()
+            && touch_time_sec >= last_spen_time_sec
+            && (touch_time_sec - last_spen_time_sec) <= SPEN_PALM_REJECTION_WINDOW_SEC
     }
 
     #[rustfmt::skip]
@@ -220,34 +263,37 @@ pub fn verify_m5_persistence_and_bundle_io() {
     use super::super::GrafiaVectorCanvasDemo;
 
     let mut app = GrafiaVectorCanvasDemo::new();
-    // 1. M5.3: O(1) Generation-Guarded Auto-Save (runs once on change, 0 work when idle)
     assert!(app.host.poll_debounced_autosave(&app.state));
     let rev1 = app.host.autosave_revision_count;
-    assert!(!app.host.poll_debounced_autosave(&app.state));
-    assert_eq!(app.host.autosave_revision_count, rev1);
+    assert!(!app.host.poll_debounced_autosave(&app.state) && app.host.autosave_revision_count == rev1);
 
-    // 2. M5.1: .grafia.json Roundtrip + Adversarial Corruption Rejection (FNV-1a & Schema Guard)
     let custom_key = app.host.create_new_glyph_or_icon(true, &mut app.state, &mut app.theme);
+    let _ = app.host.adjust_kerning_pair_delta("A", "O", -15, &mut app.state);
     let total_with_custom = app.host.glyph_library.len();
     let json = app.host.export_project_to_grafia_json(&app.state);
-    assert!(json.contains("\"schema_version\":1"));
-    // Corrupt 1 byte inside payload_json and verify ACID rejection:
     let corrupted = json.replacen(&custom_key, "icon.tamper", 1);
     assert!(app.host.import_project_from_grafia_json(&corrupted, &mut app.state, &mut app.theme).is_err());
     assert!(app.host.import_project_from_grafia_json("{bad_json", &mut app.state, &mut app.theme).is_err());
-    // Reset to factory (removes custom_key), then restore valid .grafia.json:
     app.host.reset_to_factory_studio_project(&mut app.state, &mut app.theme);
     assert!(!app.host.glyph_library.contains_key(&custom_key));
-    let restored_count = app.host.import_project_from_grafia_json(&json, &mut app.state, &mut app.theme);
-    assert_eq!(restored_count, Ok(total_with_custom));
+    assert_eq!(app.host.kerning_pairs.get(&("A".into(), "O".into())).copied(), Some(-35));
+    assert_eq!(app.host.import_project_from_grafia_json(&json, &mut app.state, &mut app.theme), Ok(total_with_custom));
     assert!(app.host.glyph_library.contains_key(&custom_key));
+    assert_eq!(app.host.kerning_pairs.get(&("A".into(), "O".into())).copied(), Some(-50));
 
-    // 3. M5.2: Validated W3C .svg Roundtrip & Malformed SVG Rejection
     assert!(!app.host.import_w3c_svg_into_studio("not_an_svg", &mut app.state));
     let svg = app.host.export_active_to_svg_buffer(&app.state);
     assert!(app.host.import_w3c_svg_into_studio(&svg, &mut app.state));
 
-    // 4. M5.4: Complete W3C <symbol> SVG-Pack Bundle Export
     let bundle = app.host.export_complete_svg_symbol_pack(&app.state);
     assert!(bundle.contains("<symbol id=\"A\"") && bundle.contains("<symbol id=\"wifi.signal\""));
+
+    // M6.2 & M6.3: S-Pen 6-DoF Pressure/Tilt Asymmetric Stroke Modulation & Hover Palm-Rejection Guard
+    let (wl, wr) = app.host.apply_spen_6dof_to_active_stroke(
+        SPen6DofSample { pressure: 0.80, tilt_x_deg: 37.5, tilt_y_deg: -15.0, timestamp_sec: 10.0 },
+        &mut app.state,
+    ).unwrap_or((0.0, 0.0));
+    assert!(wr > wl && wl > 0.0 && !app.state.icon_studio.variable_width_strokes.is_empty());
+    assert!(MockFontHost::should_reject_palm_touch_during_spen_hover(10.0, 10.18));
+    assert!(!MockFontHost::should_reject_palm_touch_during_spen_hover(10.0, 10.60));
 }
