@@ -252,7 +252,7 @@ fn append_ring_feather_skirt(
         mesh.vertices.push(Vertex {
             pos: p_in,
             uv: WHITE_UV,
-            color: fill_color,
+            color: fill_color.gamma_multiply(0.5),
         });
         mesh.vertices.push(Vertex {
             pos: p_out,

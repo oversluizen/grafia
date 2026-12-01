@@ -240,7 +240,8 @@ impl GrafiaCanvasState {
         let (_, cur_rsb) = compute_glyph_lsb_and_rsb(&self.contours, self.glyph.width);
         let dx = new_rsb - cur_rsb;
         let old_w = self.glyph.width;
-        self.glyph.width = (self.glyph.width + dx).max(0.0);
+        let max_w = crate::core::math_consts::ICON_STUDIO_MAX_COORD_ABS_UPM;
+        self.glyph.width = (self.glyph.width + dx).clamp(0.0, max_w);
         self.sync_paths_from_contours();
         let d_rsb = dx.round() as i32;
         let d_w = (self.glyph.width - old_w).round() as i32;
@@ -266,7 +267,8 @@ impl GrafiaCanvasState {
         }
         let before = self.snapshot();
         let old_w = self.glyph.width;
-        self.glyph.width = new_width.max(0.0);
+        let max_w = crate::core::math_consts::ICON_STUDIO_MAX_COORD_ABS_UPM;
+        self.glyph.width = new_width.clamp(0.0, max_w);
         self.sync_paths_from_contours();
         let d_w = (self.glyph.width - old_w).round() as i32;
         self.text_stream.pending_spacing_deltas.push(SpacingDelta {

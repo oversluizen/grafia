@@ -109,28 +109,38 @@ pub fn cubic_signed_curvature(
     p3: FontPoint,
     t: f64,
 ) -> f64 {
-    debug_assert!(t.is_finite());
-    let ((dx, dy), (ddx, ddy), _) = cubic_derivatives(p0, p1, p2, p3, t);
-    let speed = dx.hypot(dy);
-    if speed <= SOLVER_DET_EPSILON {
+    if !t.is_finite() {
         return 0.0;
     }
-    (dx * ddy - dy * ddx) / (speed * speed * speed)
+    let ((dx, dy), (ddx, ddy), _) = cubic_derivatives(p0, p1, p2, p3, t);
+    let speed = dx.hypot(dy);
+    if !speed.is_finite() || speed <= SOLVER_DET_EPSILON {
+        return 0.0;
+    }
+    let k = (dx * ddy - dy * ddx) / (speed * speed * speed);
+    let out = if k.is_finite() { k } else { 0.0 };
+    debug_assert!(out.is_finite());
+    out
 }
 
 /// Evaluates the arc-length rate of change of curvature $d\kappa / ds$ at $t \in [0, 1]$ (`SPEC-011 §2.8`).
 #[must_use]
 pub fn cubic_dkappa_ds(p0: FontPoint, p1: FontPoint, p2: FontPoint, p3: FontPoint, t: f64) -> f64 {
-    debug_assert!(t.is_finite());
+    if !t.is_finite() {
+        return 0.0;
+    }
     let ((dx, dy), (ddx, ddy), (dddx, dddy)) = cubic_derivatives(p0, p1, p2, p3, t);
     let v2 = dx * dx + dy * dy;
-    if v2 <= SOLVER_DET_EPSILON {
+    if !v2.is_finite() || v2 <= SOLVER_DET_EPSILON {
         return 0.0;
     }
     let cross12 = dx * ddy - dy * ddx;
     let cross13 = dx * dddy - dy * dddx;
     let dot12 = dx * ddx + dy * ddy;
-    (v2 * cross13 - BERNSTEIN_CUBIC_COEFF * cross12 * dot12) / (v2 * v2 * v2)
+    let dk = (v2 * cross13 - BERNSTEIN_CUBIC_COEFF * cross12 * dot12) / (v2 * v2 * v2);
+    let out = if dk.is_finite() { dk } else { 0.0 };
+    debug_assert!(out.is_finite());
+    out
 }
 
 #[derive(Debug, Clone, Copy)]

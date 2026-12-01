@@ -495,6 +495,7 @@ fn tc_v060_019_pure_2d_selection_info_actions_and_hud_grid_click() {
     );
 
     // MultiNode 3x3 Transform-Grid click on the canvas HUD updates `origin_anchor` with Undo/Redo
+    state.show_selection_info_hud = true;
     state.select_all_nodes();
     let canvas_rect = default_canvas_rect();
     let hud_rect = grafia::render::compute_hud_rect(canvas_rect);

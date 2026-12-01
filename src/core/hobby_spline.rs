@@ -28,7 +28,9 @@ pub struct SolvedSplineSegment {
 /// John D. Hobby velocity function $\rho(\theta, \phi)$ (`SPEC-009 §1`).
 #[must_use]
 pub fn hobby_velocity_rho(theta: f64, phi: f64) -> f64 {
-    debug_assert!(theta.is_finite() && phi.is_finite());
+    if !theta.is_finite() || !phi.is_finite() {
+        return 1.0;
+    }
     let st = theta.sin();
     let ct = theta.cos();
     let sp = phi.sin();
@@ -42,7 +44,9 @@ pub fn hobby_velocity_rho(theta: f64, phi: f64) -> f64 {
     if den.abs() <= HOBBY_SOLVER_PIVOT_EPS {
         return 1.0;
     }
-    (num / den).clamp(HOBBY_RHO_MIN_CLAMP, HOBBY_RHO_MAX_CLAMP)
+    let out = (num / den).clamp(HOBBY_RHO_MIN_CLAMP, HOBBY_RHO_MAX_CLAMP);
+    debug_assert!(out.is_finite());
+    out
 }
 
 #[derive(Clone, Copy)]

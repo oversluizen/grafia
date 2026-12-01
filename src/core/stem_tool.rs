@@ -312,7 +312,6 @@ pub fn adjust_structural_stem_in_contours(
     mode: StemAdjustmentMode,
     angle_delta_deg: f64,
 ) -> Option<(f64, f64)> {
-    debug_assert!(width_delta_upm.is_finite() && angle_delta_deg.is_finite());
     if !width_delta_upm.is_finite() || !angle_delta_deg.is_finite() {
         return None;
     }

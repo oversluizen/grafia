@@ -36,43 +36,54 @@ pub struct PostScriptHint {
     pub selected: bool,
 }
 
+#[inline]
+fn finite_or(v: f64, fallback: f64) -> f64 {
+    if v.is_finite() {
+        v
+    } else {
+        fallback
+    }
+}
+
 impl PostScriptHint {
     #[must_use]
     pub fn effective_width_upm(&self) -> f64 {
-        debug_assert!(self.width_upm.is_finite());
-        if self.is_ghost {
-            if self.width_upm > 0.0 {
-                self.width_upm
-            } else if self.top_ghost {
-                PS_GHOST_TOP_WIDTH_UPM
-            } else {
-                PS_GHOST_BOTTOM_WIDTH_UPM
-            }
+        let w = finite_or(self.width_upm, 0.0);
+        if !self.is_ghost {
+            return w;
+        }
+        if w > 0.0 {
+            w
+        } else if self.top_ghost {
+            PS_GHOST_TOP_WIDTH_UPM
         } else {
-            self.width_upm
+            PS_GHOST_BOTTOM_WIDTH_UPM
         }
     }
 
     #[must_use]
     pub fn span_upm(&self) -> (f64, f64) {
-        debug_assert!(self.origin_upm.is_finite());
         let w = self.effective_width_upm();
-        let a = self.origin_upm;
-        let b = if self.is_ghost && self.top_ghost {
-            a - w
-        } else {
-            a + w
-        };
+        let a = finite_or(self.origin_upm, 0.0);
+        let b = finite_or(
+            if self.is_ghost && self.top_ghost {
+                a - w
+            } else {
+                a + w
+            },
+            a,
+        );
+        debug_assert!(a.is_finite() && b.is_finite());
         (a.min(b), a.max(b))
     }
 
     #[must_use]
     pub fn telemetry_pill_label(&self) -> String {
-        debug_assert!(self.origin_upm.is_finite());
+        let orig = finite_or(self.origin_upm, 0.0);
         if self.is_ghost {
             format!("{:.0}", self.effective_width_upm())
         } else {
-            format!("{:.0}, {:.0}", self.origin_upm, self.width_upm)
+            format!("{orig:.0}, {:.0}", self.effective_width_upm())
         }
     }
 
@@ -87,13 +98,15 @@ impl PostScriptHint {
 
     #[must_use]
     pub fn hit_test_upm(&self, pt: FontPoint, tol_upm: f64) -> bool {
-        debug_assert!(tol_upm >= 0.0);
+        if !tol_upm.is_finite() || tol_upm < 0.0 {
+            return false;
+        }
         let (lo, hi) = self.span_upm();
         let coord = match self.axis {
             PostScriptHintAxis::Horizontal => pt.y.0,
             PostScriptHintAxis::Vertical => pt.x.0,
         };
-        coord >= lo - tol_upm && coord <= hi + tol_upm
+        coord.is_finite() && coord >= lo - tol_upm && coord <= hi + tol_upm
     }
 }
 
@@ -200,7 +213,9 @@ pub fn grid_fit_coord_upm(
     ppem: u16,
     round_mode: TrueTypeRoundingGrid,
 ) -> f64 {
-    debug_assert!(coord_upm.is_finite());
+    if !coord_upm.is_finite() {
+        return 0.0;
+    }
     let step = truetype_upm_per_px(upm, ppem);
     if step <= 0.0 || !step.is_finite() {
         return coord_upm;
@@ -216,7 +231,9 @@ pub fn grid_fit_coord_upm(
         TrueTypeRoundingGrid::UpToGrid => px.ceil(),
         TrueTypeRoundingGrid::Off => px,
     };
-    fitted_px * step
+    let res = finite_or(fitted_px * step, coord_upm);
+    debug_assert!(res.is_finite());
+    res
 }
 
 /// Projects contour nodes onto the TrueType PPEM grid along `x_axis` (`true` = X, `false` = Y).
@@ -228,22 +245,21 @@ pub fn grid_fit_contour_nodes(
     x_axis: bool,
     instructions: &[TrueTypeVisualInstruction],
 ) -> Vec<Node> {
-    let safe_ppem = ppem.max(1);
-    debug_assert!(safe_ppem > 0);
-    let step = truetype_upm_per_px(upm, safe_ppem);
+    let step = truetype_upm_per_px(upm, ppem.max(1));
+    let lim = crate::core::math_consts::VARIABLE_WIDTH_MAX_UPM;
     nodes
         .iter()
         .map(|n| {
-            let mut x = n.point.x.0;
-            let mut y = n.point.y.0;
+            let (mut x, mut y) = (finite_or(n.point.x.0, 0.0), finite_or(n.point.y.0, 0.0));
             let instr = instructions.iter().find(|ins| ins.target_node == n.id);
             let mode = instr.map_or(TrueTypeRoundingGrid::ToGrid, |i| i.round_mode);
-            let delta_upm = instr.map_or(0.0, |i| i.delta_pixels * step);
-            let use_x = instr.map_or(x_axis, |i| i.x_axis);
-            if use_x {
-                x = grid_fit_coord_upm(x, upm, ppem, mode) + delta_upm;
+            let delta = instr.map_or(0.0, |i| {
+                finite_or(i.delta_pixels, 0.0).clamp(-lim, lim) * step
+            });
+            if instr.map_or(x_axis, |i| i.x_axis) {
+                x = grid_fit_coord_upm(x, upm, ppem, mode) + delta;
             } else {
-                y = grid_fit_coord_upm(y, upm, ppem, mode) + delta_upm;
+                y = grid_fit_coord_upm(y, upm, ppem, mode) + delta;
             }
             Node::new(n.id, x, y, n.node_type)
         })

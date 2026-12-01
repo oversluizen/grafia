@@ -78,7 +78,9 @@ pub fn hit_test_extra_nodes(
     viewport: &ViewportTransform,
     cursor_scr: ScreenPoint,
 ) -> Option<ExtraNodeKey> {
-    debug_assert!(viewport.zoom.is_finite());
+    if !viewport.zoom.is_finite() || !cursor_scr.x.0.is_finite() || !cursor_scr.y.0.is_finite() {
+        return None;
+    }
     let mut best: Option<(f32, ExtraNodeKey)> = None;
     for en in extra_nodes {
         let scr = viewport.to_screen(en.position);

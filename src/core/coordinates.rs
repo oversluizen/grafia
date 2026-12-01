@@ -91,11 +91,27 @@ pub struct ViewportTransform {
 impl ViewportTransform {
     #[must_use]
     pub fn new(zoom: f32, pan_offset: ScreenPoint, upm: u16) -> Self {
-        debug_assert!(zoom.is_finite() && upm > 0);
+        let safe_zoom = if zoom.is_finite() {
+            zoom.clamp(MIN_VIEWPORT_ZOOM, MAX_VIEWPORT_ZOOM)
+        } else {
+            1.0
+        };
+        let safe_pan = ScreenPoint::new(
+            if pan_offset.x.0.is_finite() {
+                pan_offset.x.0
+            } else {
+                0.0
+            },
+            if pan_offset.y.0.is_finite() {
+                pan_offset.y.0
+            } else {
+                0.0
+            },
+        );
         Self {
-            zoom: zoom.max(MIN_VIEWPORT_ZOOM),
-            pan_offset,
-            upm,
+            zoom: safe_zoom,
+            pan_offset: safe_pan,
+            upm: upm.max(1),
         }
     }
 
@@ -130,10 +146,22 @@ impl ViewportTransform {
 
     /// Zooms the viewport by `factor` while keeping `cursor_scr` pinned to the same font coordinate.
     pub fn zoom_at_cursor(&mut self, cursor_scr: ScreenPoint, factor: f32) {
+        if !factor.is_finite()
+            || factor <= 0.0
+            || !cursor_scr.x.0.is_finite()
+            || !cursor_scr.y.0.is_finite()
+            || !self.zoom.is_finite()
+            || self.zoom <= 0.0
+        {
+            return;
+        }
         let anchor_font = self.to_font(cursor_scr);
-        self.zoom = (self.zoom * factor).clamp(MIN_VIEWPORT_ZOOM, MAX_VIEWPORT_ZOOM);
-        let pan_x = cursor_scr.x.0 - (anchor_font.x.0 as f32 * self.zoom);
-        let pan_y = cursor_scr.y.0 + (anchor_font.y.0 as f32 * self.zoom);
-        self.pan_offset = ScreenPoint::new(pan_x, pan_y);
+        let next_zoom = (self.zoom * factor).clamp(MIN_VIEWPORT_ZOOM, MAX_VIEWPORT_ZOOM);
+        let pan_x = cursor_scr.x.0 - (anchor_font.x.0 as f32 * next_zoom);
+        let pan_y = cursor_scr.y.0 + (anchor_font.y.0 as f32 * next_zoom);
+        if next_zoom.is_finite() && pan_x.is_finite() && pan_y.is_finite() {
+            self.zoom = next_zoom;
+            self.pan_offset = ScreenPoint::new(pan_x, pan_y);
+        }
     }
 }

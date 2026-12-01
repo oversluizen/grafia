@@ -38,9 +38,10 @@ pub struct RectUpm {
 impl RectUpm {
     #[must_use]
     pub fn new(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Self {
-        debug_assert!(
-            min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite()
-        );
+        let min_x = if min_x.is_finite() { min_x } else { 0.0 };
+        let min_y = if min_y.is_finite() { min_y } else { 0.0 };
+        let max_x = if max_x.is_finite() { max_x } else { 0.0 };
+        let max_y = if max_y.is_finite() { max_y } else { 0.0 };
         Self {
             min_x: min_x.min(max_x),
             min_y: min_y.min(max_y),
@@ -181,7 +182,11 @@ pub fn compute_icon_optical_balance(contours: &[GlyphContour]) -> Option<IconOpt
 /// Resolves the geometric center of `frame` (falling back to `(0.5 * default_width, 0.5 * default_width)`).
 #[must_use]
 pub fn reference_frame_center_upm(frame: &CustomReferenceFrame, default_width: f64) -> FontPoint {
-    debug_assert!(default_width.is_finite());
+    let default_width = if default_width.is_finite() {
+        default_width
+    } else {
+        0.0
+    };
     if let Some(inner) = frame.inner_box {
         return inner.center();
     }
@@ -221,7 +226,11 @@ pub fn collect_reference_frame_snap_lines(
     frame: &CustomReferenceFrame,
     default_width: f64,
 ) -> (Vec<f64>, Vec<f64>) {
-    debug_assert!(default_width.is_finite());
+    let default_width = if default_width.is_finite() {
+        default_width
+    } else {
+        0.0
+    };
     let mut xs = Vec::new();
     let mut ys = Vec::new();
     if let Some(outer) = frame.outer_box {

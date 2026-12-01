@@ -29,12 +29,20 @@ pub struct GradientStop {
     pub rgba: [u8; 4],
 }
 
+#[inline]
+fn clamp_stop_t(t: f64) -> f64 {
+    if t.is_finite() {
+        t.clamp(GRADIENT_STOP_MIN, GRADIENT_STOP_MAX)
+    } else {
+        GRADIENT_STOP_MIN
+    }
+}
+
 impl GradientStop {
     #[must_use]
     pub fn new(offset: f64, rgba: [u8; 4]) -> Self {
-        debug_assert!(offset.is_finite(), "GradientStop offset must be finite");
         Self {
-            offset: offset.clamp(GRADIENT_STOP_MIN, GRADIENT_STOP_MAX),
+            offset: clamp_stop_t(offset),
             rgba,
         }
     }
@@ -106,7 +114,6 @@ pub enum GradientHandleKind {
 /// Applies `Pad`, `Repeat`, or `Reflect` spread mapping to raw parameter `t`.
 #[must_use]
 pub fn apply_gradient_spread(t: f64, spread: GradientSpread) -> f64 {
-    debug_assert!(t.is_finite(), "gradient parameter t must be finite");
     if !t.is_finite() {
         return GRADIENT_STOP_MIN;
     }
@@ -123,11 +130,10 @@ pub fn apply_gradient_spread(t: f64, spread: GradientSpread) -> f64 {
 /// Linearly interpolates `stops` at normalized parameter `t` in `[0.0, 1.0]`.
 #[must_use]
 pub fn sample_gradient_stops(stops: &[GradientStop], t: f64) -> [u8; 4] {
-    debug_assert!(t.is_finite(), "sample_gradient_stops requires finite t");
     if stops.is_empty() {
         return [0, 0, 0, 0];
     }
-    let clamped = t.clamp(GRADIENT_STOP_MIN, GRADIENT_STOP_MAX);
+    let clamped = clamp_stop_t(t);
     if stops.len() == 1 || clamped <= stops[0].offset {
         return stops[0].rgba;
     }
@@ -159,7 +165,9 @@ pub fn evaluate_color_layer_paint_at_upm(
     pt: FontPoint,
     opacity: f32,
 ) -> [u8; 4] {
-    debug_assert!(pt.x.0.is_finite() && pt.y.0.is_finite());
+    if !pt.x.0.is_finite() || !pt.y.0.is_finite() {
+        return [0, 0, 0, 0];
+    }
     let base = match paint {
         ColorLayerPaint::Solid { rgba } => *rgba,
         ColorLayerPaint::LinearGradient {
@@ -237,19 +245,17 @@ fn sample_bitmap_paint(image: &CanvasBackgroundImage, pt: FontPoint) -> [u8; 4] 
     let Some(&[r, g, b, raw_a]) = image.rgba_pixels.get(idx..idx + 4) else {
         return [0, 0, 0, 0];
     };
-    [
-        r,
-        g,
-        b,
-        lerp_u8(0, raw_a, f64::from(image.alpha.clamp(0.0, 1.0))),
-    ]
+    let a = lerp_u8(0, raw_a, f64::from(image.alpha.clamp(0.0, 1.0)));
+    [r, g, b, a]
 }
 
 /// Unmultiplied RGBA Porter-Duff `SrcOver` compositing: `C_out = C_src + (1 - a_src) * C_dst`.
 #[must_use]
 pub fn porter_duff_src_over(src: [u8; 4], dst: [u8; 4]) -> [u8; 4] {
-    let sa = f64::from(src[3]) / BYTE_MAX_F64;
-    let da = f64::from(dst[3]) / BYTE_MAX_F64;
+    let (sa, da) = (
+        f64::from(src[3]) / BYTE_MAX_F64,
+        f64::from(dst[3]) / BYTE_MAX_F64,
+    );
     let out_a = sa + da * (1.0 - sa);
     if out_a <= GRADIENT_MIN_SPAN_EPS {
         return [0, 0, 0, 0];
@@ -288,9 +294,7 @@ pub fn gradient_control_segment_upm(paint: &ColorLayerPaint) -> Option<(FontPoin
                 ),
             ))
         }
-        ColorLayerPaint::Solid { .. }
-        | ColorLayerPaint::Bitmap { .. }
-        | ColorLayerPaint::ClippingMask => None,
+        _ => None,
     }
 }
 
@@ -301,9 +305,7 @@ pub fn gradient_stops_slice(paint: &ColorLayerPaint) -> Option<&[GradientStop]> 
         ColorLayerPaint::LinearGradient { stops, .. }
         | ColorLayerPaint::RadialGradient { stops, .. }
         | ColorLayerPaint::SweepGradient { stops, .. } => Some(stops.as_slice()),
-        ColorLayerPaint::Solid { .. }
-        | ColorLayerPaint::Bitmap { .. }
-        | ColorLayerPaint::ClippingMask => None,
+        _ => None,
     }
 }
 
@@ -320,6 +322,10 @@ pub fn gradient_stop_position_upm(paint: &ColorLayerPaint, stop_index: usize) ->
     ))
 }
 
+fn hit_upm(vp: &ViewportTransform, pt: FontPoint, cursor_scr: ScreenPoint) -> bool {
+    vp.to_screen(pt).distance_to(cursor_scr) <= GRADIENT_HANDLE_HIT_RADIUS_DP
+}
+
 /// Hit-tests interactive gradient handles and stop ticks in screen space.
 #[must_use]
 pub fn hit_test_gradient_handle(
@@ -330,30 +336,24 @@ pub fn hit_test_gradient_handle(
     let (p0, p1) = gradient_control_segment_upm(paint)?;
     let stops = gradient_stops_slice(paint)?;
     for idx in 1..stops.len().saturating_sub(1) {
-        if gradient_stop_position_upm(paint, idx).is_some_and(|pt| {
-            vp.to_screen(pt).distance_to(cursor_scr) <= GRADIENT_HANDLE_HIT_RADIUS_DP
-        }) {
+        if gradient_stop_position_upm(paint, idx).is_some_and(|pt| hit_upm(vp, pt, cursor_scr)) {
             return Some(GradientHandleKind::StopTick(idx));
         }
     }
-    if vp.to_screen(p1).distance_to(cursor_scr) <= GRADIENT_HANDLE_HIT_RADIUS_DP {
+    if hit_upm(vp, p1, cursor_scr) {
         return Some(GradientHandleKind::EndEndpoint);
     }
-    if vp.to_screen(p0).distance_to(cursor_scr) <= GRADIENT_HANDLE_HIT_RADIUS_DP {
+    if hit_upm(vp, p0, cursor_scr) {
         return Some(GradientHandleKind::StartEndpoint);
     }
     if let ColorLayerPaint::RadialGradient { c0, r0, .. } = paint {
-        if vp
-            .to_screen(FontPoint::new(c0.x.0 + *r0, c0.y.0))
-            .distance_to(cursor_scr)
-            <= GRADIENT_HANDLE_HIT_RADIUS_DP
-        {
+        if hit_upm(vp, FontPoint::new(c0.x.0 + *r0, c0.y.0), cursor_scr) {
             return Some(GradientHandleKind::RadialInnerRadius);
         }
     }
     (0..stops.len()).find_map(|idx| {
         gradient_stop_position_upm(paint, idx)
-            .filter(|pt| vp.to_screen(*pt).distance_to(cursor_scr) <= GRADIENT_HANDLE_HIT_RADIUS_DP)
+            .filter(|pt| hit_upm(vp, *pt, cursor_scr))
             .map(|_| GradientHandleKind::StopTick(idx))
     })
 }
@@ -364,7 +364,9 @@ pub fn apply_gradient_handle_drag(
     handle: GradientHandleKind,
     target_upm: FontPoint,
 ) -> bool {
-    debug_assert!(target_upm.x.0.is_finite() && target_upm.y.0.is_finite());
+    if !target_upm.x.0.is_finite() || !target_upm.y.0.is_finite() {
+        return false;
+    }
     if let GradientHandleKind::StopTick(idx) = handle {
         let Some((p0, p1)) = gradient_control_segment_upm(paint) else {
             return false;

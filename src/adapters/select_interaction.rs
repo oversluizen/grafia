@@ -12,6 +12,11 @@ use crate::interaction::{Modifiers, SelectToolState};
 use crate::render::ProjectedNode;
 use kurbo::Point;
 
+fn reset_select_idle(state: &mut GrafiaCanvasState) {
+    state.select_state = SelectToolState::Idle;
+    state.drag_transients.active_drag_before_snapshot = None;
+}
+
 pub fn handle_select_press(
     state: &mut GrafiaCanvasState,
     scr_pt: ScreenPoint,
@@ -20,11 +25,10 @@ pub fn handle_select_press(
     is_double: bool,
     is_triple: bool,
 ) -> bool {
-    let hit_offcurve = state.hit_test_node(scr_pt).is_some_and(|id| {
-        state
-            .find_node(id)
-            .is_some_and(|n| n.node_type == NodeType::OffCurve)
-    });
+    let hit_offcurve = state
+        .hit_test_node(scr_pt)
+        .and_then(|id| state.find_node(id))
+        .is_some_and(|n| n.node_type == NodeType::OffCurve);
     if !hit_offcurve
         && (state.try_begin_alt_select_node_press(scr_pt, font_pt, mods)
             || state.try_begin_variable_width_pin_drag(scr_pt, font_pt)
@@ -41,8 +45,7 @@ pub fn handle_select_press(
 
     if is_triple {
         state.selected_nodes = state.contours.iter().flatten().map(|n| n.id).collect();
-        state.select_state = SelectToolState::Idle;
-        state.drag_transients.active_drag_before_snapshot = None;
+        reset_select_idle(state);
         return true;
     }
 
@@ -88,8 +91,7 @@ pub fn handle_select_press(
         || state.try_click_select_truetype_instruction(scr_pt)
         || state.try_select_color_sublayer_at_upm(font_pt)
     {
-        state.select_state = SelectToolState::Idle;
-        state.drag_transients.active_drag_before_snapshot = None;
+        reset_select_idle(state);
         return true;
     }
     begin_empty_marquee_or_alt_select(state, scr_pt, mods, is_shift, is_alt)
@@ -152,13 +154,14 @@ fn handle_select_double_click(
     font_pt: FontPoint,
     is_shift: bool,
 ) -> bool {
-    let is_touch = state.active_input_device() == crate::core::InputDeviceKind::TouchFinger;
     if let Some(node_id) = state.hit_test_oncurve_node_for_double_click(scr_pt) {
         state.toggle_node_smooth_corner(node_id);
         state.drag_transients.active_drag_before_snapshot = None;
         return true;
     }
-    if state.hit_test_node(scr_pt).is_some() {
+    let is_touch = state.active_input_device() == crate::core::InputDeviceKind::TouchFinger;
+    let hit_node = state.hit_test_node(scr_pt);
+    if is_touch && hit_node.is_some() {
         return false;
     }
     if state.try_begin_tunni_press(font_pt, true) {
@@ -181,7 +184,15 @@ fn handle_select_double_click(
             }
         }
     }
-    if let Some(c_idx) = seg_hit.map(|h| h.contour_idx) {
+    let target_c = hit_node
+        .and_then(|nid| {
+            state
+                .contours
+                .iter()
+                .position(|c| c.iter().any(|n| n.id == nid))
+        })
+        .or_else(|| seg_hit.map(|h| h.contour_idx));
+    let matched = if let Some(c_idx) = target_c {
         let mut c_ids: Vec<NodeId> = state.contours[c_idx].iter().map(|n| n.id).collect();
         if !is_shift {
             state.selected_nodes = c_ids;
@@ -191,16 +202,14 @@ fn handle_select_double_click(
             c_ids.retain(|id| !state.selected_nodes.contains(id));
             state.selected_nodes.extend(c_ids);
         }
-        state.select_state = SelectToolState::Idle;
-        state.drag_transients.active_drag_before_snapshot = None;
-        return true;
+        true
+    } else {
+        state.double_click_component_at_upm(font_pt)
+    };
+    if matched {
+        reset_select_idle(state);
     }
-    if state.double_click_component_at_upm(font_pt) {
-        state.select_state = SelectToolState::Idle;
-        state.drag_transients.active_drag_before_snapshot = None;
-        return true;
-    }
-    false
+    matched
 }
 
 fn handle_select_segment_hit(
@@ -336,19 +345,14 @@ pub fn apply_marquee_selection(state: &mut GrafiaCanvasState, is_alt_now: bool) 
         }
     }
     if xor_toggle {
-        let mut next_sel: Vec<NodeId> = state
-            .drag_transients
-            .marquee_pre_selection
+        let pre = &state.drag_transients.marquee_pre_selection;
+        let mut next: Vec<NodeId> = pre
             .iter()
             .copied()
             .filter(|id| !hits.contains(id))
             .collect();
-        for id in hits {
-            if !state.drag_transients.marquee_pre_selection.contains(&id) {
-                next_sel.push(id);
-            }
-        }
-        state.selected_nodes = next_sel;
+        next.extend(hits.into_iter().filter(|id| !pre.contains(id)));
+        state.selected_nodes = next;
     } else {
         state.selected_nodes = hits;
     }

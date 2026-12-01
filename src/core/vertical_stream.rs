@@ -32,7 +32,16 @@ pub fn compute_glyph_tsb_and_bsb(
     vert_origin_y: f64,
     advance_height: f64,
 ) -> (f64, f64) {
-    debug_assert!(vert_origin_y.is_finite() && advance_height.is_finite());
+    let vert_origin_y = if vert_origin_y.is_finite() {
+        vert_origin_y
+    } else {
+        DEFAULT_VERT_ORIGIN_Y_UPM
+    };
+    let advance_height = if advance_height.is_finite() {
+        advance_height
+    } else {
+        DEFAULT_ADVANCE_HEIGHT_UPM
+    };
     let bottom_y = vert_origin_y - advance_height;
     let mut min_y = f64::INFINITY;
     let mut max_y = f64::NEG_INFINITY;
@@ -84,8 +93,7 @@ pub fn recompute_vertical_slot_origins(slots: &mut [GlyphSlot]) {
 /// Resolves the nearest caret boundary index `0..=slots.len()` for a vertical stream at `y_upm`.
 #[must_use]
 pub fn resolve_vertical_caret_index_at_upm(slots: &[GlyphSlot], y_upm: f64) -> usize {
-    debug_assert!(y_upm.is_finite());
-    if slots.is_empty() {
+    if slots.is_empty() || !y_upm.is_finite() {
         return 0;
     }
     for (idx, slot) in slots.iter().enumerate() {
@@ -101,8 +109,7 @@ pub fn resolve_vertical_caret_index_at_upm(slots: &[GlyphSlot], y_upm: f64) -> u
 /// Resolves which vertical `GlyphSlot` contains or is closest to `pt_upm` (`SPEC-010 §2.2`).
 #[must_use]
 pub fn resolve_vertical_slot_at_upm(slots: &[GlyphSlot], pt_upm: FontPoint) -> Option<usize> {
-    debug_assert!(pt_upm.x.0.is_finite() && pt_upm.y.0.is_finite());
-    if slots.is_empty() {
+    if slots.is_empty() || !pt_upm.x.0.is_finite() || !pt_upm.y.0.is_finite() {
         return None;
     }
     let mut best_containing: Option<(f64, usize)> = None;

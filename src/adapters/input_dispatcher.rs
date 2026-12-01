@@ -82,6 +82,9 @@ impl<'a> InputDispatcher<'a> {
         flags: FramePointerFlags,
     ) -> Option<bool> {
         if let Event::Touch { id, phase, pos, .. } = event {
+            if !pos.x.is_finite() || !pos.y.is_finite() {
+                return Some(false);
+            }
             if *phase == egui::TouchPhase::Start && !self.canvas_rect.contains(*pos) {
                 return Some(false);
             }
@@ -127,7 +130,7 @@ impl<'a> InputDispatcher<'a> {
             return false;
         }
         match event {
-            Event::Zoom(factor) => {
+            Event::Zoom(factor) if factor.is_finite() && *factor > 0.0 => {
                 let cursor_scr = self.state.last_pointer_screen_pos.unwrap_or_else(|| {
                     ScreenPoint::new(self.canvas_rect.center().x, self.canvas_rect.center().y)
                 });
@@ -136,21 +139,25 @@ impl<'a> InputDispatcher<'a> {
             }
             Event::MouseWheel {
                 delta, modifiers, ..
-            } => self.state.handle_mouse_wheel_with_prefs(
-                *delta,
-                *modifiers,
-                frame_mods.command,
-                frame_mods.control,
-                frame_mods.option,
-                self.canvas_rect,
-            ),
+            } if delta.x.is_finite() && delta.y.is_finite() => {
+                self.state.handle_mouse_wheel_with_prefs(
+                    *delta,
+                    *modifiers,
+                    frame_mods.command,
+                    frame_mods.control,
+                    frame_mods.option,
+                    self.canvas_rect,
+                )
+            }
             Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
                 pressed: true,
                 modifiers,
-            } => self.handle_primary_pointer_press(*pos, *modifiers, frame_mods, time, flags),
-            Event::PointerMoved(pos) => {
+            } if pos.x.is_finite() && pos.y.is_finite() => {
+                self.handle_primary_pointer_press(*pos, *modifiers, frame_mods, time, flags)
+            }
+            Event::PointerMoved(pos) if pos.x.is_finite() && pos.y.is_finite() => {
                 if self.state.is_palm_companion_pointer_event(*pos, None) {
                     return false;
                 }
@@ -165,30 +172,39 @@ impl<'a> InputDispatcher<'a> {
                 button: PointerButton::Primary,
                 pressed: false,
                 modifiers,
-            } => {
-                if self
-                    .state
-                    .is_palm_companion_pointer_event(*pos, Some(false))
-                    || self
-                        .state
-                        .should_ignore_companion_touch_release(time, flags.has_touch_start)
-                {
-                    return false;
-                }
-                let scr_pt = self.state.map_pointer_pos_with_touch_offset(*pos);
-                self.state.last_pointer_screen_pos = Some(scr_pt);
-                let font_pt = self.state.active_slot_viewport().to_font(scr_pt);
-                let res = self.handle_pointer_release(
-                    font_pt,
-                    frame_mods.shift || modifiers.shift,
-                    frame_mods.option || modifiers.alt,
-                    frame_mods.control || modifiers.ctrl,
-                );
-                crate::adapters::contour_edit_interaction::restore_temp_tool_override(self.state);
-                res
+            } if pos.x.is_finite() && pos.y.is_finite() => {
+                self.handle_primary_pointer_release(*pos, *modifiers, frame_mods, time, flags)
             }
             _ => false,
         }
+    }
+
+    fn handle_primary_pointer_release(
+        &mut self,
+        pos: egui::Pos2,
+        modifiers: egui::Modifiers,
+        frame_mods: Modifiers,
+        time: f64,
+        flags: FramePointerFlags,
+    ) -> bool {
+        if self.state.is_palm_companion_pointer_event(pos, Some(false))
+            || self
+                .state
+                .should_ignore_companion_touch_release(time, flags.has_touch_start)
+        {
+            return false;
+        }
+        let scr_pt = self.state.map_pointer_pos_with_touch_offset(pos);
+        self.state.last_pointer_screen_pos = Some(scr_pt);
+        let font_pt = self.state.active_slot_viewport().to_font(scr_pt);
+        let res = self.handle_pointer_release(
+            font_pt,
+            frame_mods.shift || modifiers.shift,
+            frame_mods.option || modifiers.alt,
+            frame_mods.control || modifiers.ctrl,
+        );
+        crate::adapters::contour_edit_interaction::restore_temp_tool_override(self.state);
+        res
     }
 
     fn dispatch_pointer_moved_at(&mut self, pos: egui::Pos2, frame_mods: Modifiers) -> bool {

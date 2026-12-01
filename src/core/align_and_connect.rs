@@ -126,7 +126,11 @@ pub fn align_selected_nodes(
     anchor: TransformGridAnchor,
     grid_step_upm: f64,
 ) -> bool {
-    debug_assert!(grid_step_upm.is_finite());
+    let grid_step_upm = if grid_step_upm.is_finite() {
+        grid_step_upm
+    } else {
+        0.0
+    };
     if selected_nodes.len() < 2 {
         return false;
     }

@@ -175,6 +175,9 @@ impl GrafiaCanvasState {
         alt_held: bool,
         ctrl_held: bool,
     ) {
+        if !dx_font.is_finite() || !dy_font.is_finite() {
+            return;
+        }
         for (id, pt, nt) in self.drag_transients.drag_start_node_types.clone() {
             if let Some(node) = self.find_node_mut(id) {
                 node.point = pt;

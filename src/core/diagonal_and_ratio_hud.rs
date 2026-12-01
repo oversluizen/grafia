@@ -91,7 +91,13 @@ pub fn compute_tangent_extension_snaps_in_contours(
     query_pt: FontPoint,
     snap_radius_upm: f64,
 ) -> Option<TangentExtensionSnap> {
-    debug_assert!(snap_radius_upm >= 0.0);
+    if !snap_radius_upm.is_finite()
+        || snap_radius_upm < 0.0
+        || !query_pt.x.0.is_finite()
+        || !query_pt.y.0.is_finite()
+    {
+        return None;
+    }
     let mut diag_lines: Vec<(usize, usize, FontPoint, FontPoint)> = Vec::new();
     for (contour_idx, contour) in contours.iter().enumerate() {
         let segments = extract_segments(&contour.nodes, contour.closed);

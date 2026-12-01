@@ -28,7 +28,10 @@ fn value_to_point(handle: &CanvasSmartHandle, val: f64) -> FontPoint {
 
 #[must_use]
 pub fn smart_handle_upm_position(handle: &CanvasSmartHandle) -> FontPoint {
-    debug_assert!(handle.min_val.is_finite() && handle.max_val.is_finite());
+    if !handle.min_val.is_finite() || !handle.max_val.is_finite() || !handle.current_val.is_finite()
+    {
+        return handle.anchor_upm;
+    }
     let lo = handle.min_val.min(handle.max_val);
     let hi = handle.min_val.max(handle.max_val);
     value_to_point(handle, handle.current_val.clamp(lo, hi))

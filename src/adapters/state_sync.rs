@@ -221,6 +221,21 @@ impl GrafiaCanvasState {
     }
 
     pub fn sync_paths_from_contours(&mut self) {
+        let lim = crate::core::math_consts::ICON_STUDIO_MAX_COORD_ABS_UPM;
+        for contour in &mut self.contours {
+            for node in contour {
+                node.point.x.0 = if node.point.x.0.is_finite() {
+                    node.point.x.0.clamp(-lim, lim)
+                } else {
+                    0.0
+                };
+                node.point.y.0 = if node.point.y.0.is_finite() {
+                    node.point.y.0.clamp(-lim, lim)
+                } else {
+                    0.0
+                };
+            }
+        }
         self.paths.clear();
         let metrics_y = [
             crate::tokens::DEFAULT_BASELINE_UPM,

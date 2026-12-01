@@ -1632,3 +1632,762 @@ fn tc_maturity_017_fase12_core_nan_guards_legacy_svg_caps_and_extreme_arbtest_to
     })
     .budget_ms(350);
 }
+
+const TORTURE_FLOATS: [f64; 15] = [
+    0.0,
+    -0.0,
+    1.0,
+    -1.0,
+    0.5,
+    1.0e-12,
+    -1.0e-12,
+    350.0,
+    -350.0,
+    99_999.0,
+    1.0e250,
+    -1.0e250,
+    f64::NAN,
+    f64::INFINITY,
+    f64::NEG_INFINITY,
+];
+
+fn pick_f64(u: &mut arbtest::arbitrary::Unstructured<'_>) -> arbtest::arbitrary::Result<f64> {
+    Ok(TORTURE_FLOATS[u.int_in_range(0..=TORTURE_FLOATS.len() - 1)?])
+}
+
+fn pick_f32(u: &mut arbtest::arbitrary::Unstructured<'_>) -> arbtest::arbitrary::Result<f32> {
+    let vals = [
+        0.0_f32,
+        -0.0,
+        1.0,
+        -1.0,
+        40.0,
+        240.0,
+        640.0,
+        -1.0e6,
+        1.0e6,
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+    ];
+    Ok(vals[u.int_in_range(0..=vals.len() - 1)?])
+}
+
+fn pick_finite_f32(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<f32> {
+    let vals = [0.0_f32, -0.0, 1.0, -1.0, 40.0, 240.0, 640.0, -1.0e5, 1.0e5];
+    Ok(vals[u.int_in_range(0..=vals.len() - 1)?])
+}
+
+fn chamber_1_egui_events_and_dispatcher(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+    ctx: &egui::Context,
+    sim_time: &mut f64,
+    state: &mut GrafiaCanvasState,
+    theme: &GrafiaTheme,
+) -> arbtest::arbitrary::Result<()> {
+    use egui::{Event, Key, Modifiers as EMods, PointerButton, Pos2, RawInput, Rect, TouchPhase};
+    use grafia::adapters::{GrafiaCanvasWidget, InputDispatcher};
+
+    let keys = [
+        Key::Escape,
+        Key::Enter,
+        Key::Tab,
+        Key::Backspace,
+        Key::Delete,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::ArrowUp,
+        Key::ArrowDown,
+        Key::V,
+        Key::P,
+        Key::C,
+        Key::E,
+        Key::Z,
+        Key::A,
+    ];
+    let mut events = Vec::new();
+    let count = u.int_in_range(1..=6_usize)?;
+    for _ in 0..count {
+        let mods = EMods {
+            alt: u.arbitrary()?,
+            ctrl: u.arbitrary()?,
+            shift: u.arbitrary()?,
+            mac_cmd: u.arbitrary()?,
+            command: u.arbitrary()?,
+        };
+        let pos = Pos2::new(pick_finite_f32(u)?, pick_finite_f32(u)?);
+        match u.int_in_range(0..=6)? {
+            0 => events.push(Event::PointerButton {
+                pos,
+                button: if u.arbitrary()? {
+                    PointerButton::Primary
+                } else {
+                    PointerButton::Secondary
+                },
+                pressed: u.arbitrary()?,
+                modifiers: mods,
+            }),
+            1 => events.push(Event::PointerMoved(pos)),
+            2 => events.push(Event::Key {
+                key: keys[u.int_in_range(0..=keys.len() - 1)?],
+                physical_key: None,
+                pressed: u.arbitrary()?,
+                repeat: false,
+                modifiers: mods,
+            }),
+            3 => events.push(Event::Zoom(pick_finite_f32(u)?)),
+            4 => events.push(Event::Touch {
+                device_id: egui::TouchDeviceId(1),
+                id: egui::TouchId(u.int_in_range(0..=2_u64)?),
+                phase: match u.int_in_range(0..=3)? {
+                    0 => TouchPhase::Start,
+                    1 => TouchPhase::Move,
+                    2 => TouchPhase::End,
+                    _ => TouchPhase::Cancel,
+                },
+                pos,
+                force: Some(pick_finite_f32(u)?),
+            }),
+            5 => events.push(if u.arbitrary()? {
+                Event::Copy
+            } else {
+                Event::Paste("A".into())
+            }),
+            _ => events.push(Event::Text("O".into())),
+        }
+    }
+    *sim_time += f64::from(u.int_in_range(1..=60_u32)?) * 0.016;
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0))),
+        events,
+        time: Some(*sim_time),
+        ..Default::default()
+    };
+    let nan_events = [
+        Event::Zoom(f32::NAN),
+        Event::Zoom(f32::INFINITY),
+        Event::Zoom(-2.0),
+        Event::PointerMoved(Pos2::new(f32::NAN, f32::INFINITY)),
+        Event::PointerButton {
+            pos: Pos2::new(f32::NAN, 100.0),
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: EMods::NONE,
+        },
+        Event::Touch {
+            device_id: egui::TouchDeviceId(1),
+            id: egui::TouchId(9),
+            phase: TouchPhase::Start,
+            pos: Pos2::new(f32::NAN, f32::NEG_INFINITY),
+            force: Some(f32::NAN),
+        },
+    ];
+    let mut out = ctx.run_ui(raw, |ui| {
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(720.0, 520.0));
+        let mut disp = InputDispatcher::for_canvas(state, rect);
+        let _ = disp.dispatch_events(&nan_events, ui);
+        let _ = GrafiaCanvasWidget::new(state, theme)
+            .with_size(egui::vec2(720.0, 520.0))
+            .show(ui);
+    });
+    out.textures_delta.clear();
+    let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
+    assert!(
+        state.viewport.zoom.is_finite()
+            && state.viewport.pan_offset.x.0.is_finite()
+            && state.viewport.pan_offset.y.0.is_finite(),
+        "Viewport must remain finite after NaN/extreme events"
+    );
+    Ok(())
+}
+
+fn chamber_2_cagd_curve_surgery(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{
+        add_extremes_to_contours, add_inflection_points_to_contours, add_offcurve_in_contour,
+        apply_cubic_segment_belly_drag, apply_cubic_segment_belly_drag_with_alt,
+        compute_contours_curvature_comb_spines, compute_contours_curvature_heatmap_envelopes,
+        convert_contour_to_cubic, convert_contour_to_quadratic, convert_cubic_to_hobby_in_contour,
+        convert_hobby_or_euler_in_contour, cut_open_delete_nodes, extract_segments,
+        find_cubic_inflection_points, heal_delete_nodes, remove_offcurve_in_contour,
+        slide_on_curve_node_along_contour, split_contour_segment,
+    };
+
+    let v1 = pick_f64(u)?;
+    let v2 = pick_f64(u)?;
+    let mut base = vec![
+        Node::new(NodeId(1), 100.0, 100.0, NodeType::Smooth),
+        Node::new(NodeId(2), 180.0, 320.0, NodeType::OffCurve),
+        Node::new(NodeId(3), 360.0, 320.0, NodeType::OffCurve),
+        Node::new(NodeId(4), 440.0, 100.0, NodeType::Smooth),
+        Node::new(NodeId(5), 360.0, -80.0, NodeType::OffCurve),
+        Node::new(NodeId(6), 180.0, -80.0, NodeType::OffCurve),
+    ];
+    let closed = u.arbitrary()?;
+    let mut next_nid = 500_u64;
+
+    let mut q_nodes = base.clone();
+    let _ = convert_contour_to_quadratic(&mut q_nodes, closed, v1, &[], &mut next_nid);
+    let _ = convert_contour_to_cubic(&mut q_nodes, closed, v1, &[], &mut next_nid);
+    let _ = convert_cubic_to_hobby_in_contour(&mut q_nodes, closed, &[]);
+    let _ = convert_hobby_or_euler_in_contour(
+        &mut q_nodes,
+        closed,
+        &[],
+        (true, true),
+        v1,
+        &[0.0, 500.0, 700.0],
+        &mut next_nid,
+    );
+
+    let segs = extract_segments(&base, closed);
+    if let Some(&seg) = segs.first() {
+        let mut drag_c = base.clone();
+        let init_h = (FontPoint::new(180.0, 320.0), FontPoint::new(360.0, 320.0));
+        apply_cubic_segment_belly_drag(&mut drag_c, closed, seg, v1, init_h, (v2, v1));
+        apply_cubic_segment_belly_drag_with_alt(
+            &mut drag_c,
+            closed,
+            seg,
+            v1,
+            init_h,
+            (v2, v1),
+            u.arbitrary()?,
+        );
+        let mut split_c = base.clone();
+        let t_safe = if v1.is_finite() {
+            v1.clamp(0.05, 0.95)
+        } else {
+            0.5
+        };
+        let _ = split_contour_segment(&mut split_c, seg, t_safe, &mut next_nid);
+    }
+
+    let mut deg_c = base.clone();
+    let _ = add_offcurve_in_contour(&mut deg_c, closed, &[NodeId(1)], &mut next_nid);
+    let _ = remove_offcurve_in_contour(&mut deg_c, closed, &[NodeId(2)]);
+    let _ =
+        slide_on_curve_node_along_contour(&mut deg_c, closed, NodeId(1), FontPoint::new(v1, v2));
+    let mut heal_c = base.clone();
+    heal_delete_nodes(&mut heal_c, closed, &[NodeId(4)], &mut next_nid);
+    let mut cut_c = base.clone();
+    cut_open_delete_nodes(&mut cut_c, &[NodeId(4)]);
+
+    let mut cs = vec![base.clone()];
+    let mut cfs = vec![closed];
+    let _ = add_extremes_to_contours(&mut cs, &mut cfs, &[], u.arbitrary()?, &mut next_nid, v1);
+    let _ = add_inflection_points_to_contours(&mut cs, &cfs, &[], &mut next_nid, v1);
+    let gcs = vec![GlyphContour::new(ContourId(0), std::mem::take(&mut base))];
+    let _ = compute_contours_curvature_comb_spines(&gcs, 16, v1);
+    let _ = compute_contours_curvature_heatmap_envelopes(&gcs, 16, v1);
+    let _ = find_cubic_inflection_points(
+        0,
+        0,
+        FontPoint::new(0.0, 0.0),
+        FontPoint::new(v1, v2),
+        FontPoint::new(v2, v1),
+        FontPoint::new(300.0, 0.0),
+    );
+    Ok(())
+}
+
+fn chamber_3_multi_master_and_stems(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{
+        adjust_structural_stem_in_contours, auto_match_contours_to_companion,
+        compute_icon_optical_balance, compute_master_compatibility_report,
+        compute_master_kinks_and_crossings_for_layers, compute_measurement_rainbow_quads,
+        detect_structural_stems_in_contours, evaluate_curved_master_contour_nodes,
+        CompanionMasterLayer, StemAdjustmentMode,
+    };
+
+    let t_val = pick_f64(u)?;
+    let dx = f64::from(u.int_in_range(-80..=80_i32)?);
+    let c0 = vec![
+        Node::new(NodeId(1), 50.0, 0.0, NodeType::Corner),
+        Node::new(NodeId(2), 140.0, 0.0, NodeType::Corner),
+        Node::new(NodeId(3), 140.0, 600.0, NodeType::Corner),
+        Node::new(NodeId(4), 50.0, 600.0, NodeType::Corner),
+    ];
+    let mut c1 = vec![
+        Node::new(NodeId(11), 60.0 + dx, 0.0, NodeType::Corner),
+        Node::new(NodeId(12), 190.0 + dx, 0.0, NodeType::Corner),
+        Node::new(NodeId(13), 190.0 + dx, 620.0, NodeType::Corner),
+        Node::new(NodeId(14), 60.0 + dx, 620.0, NodeType::Corner),
+    ];
+    if u.arbitrary()? {
+        c1.reverse();
+    }
+    let comp = CompanionMasterLayer {
+        id: 2,
+        name: "Bold".into(),
+        color_rgba: [120, 140, 220, 180],
+        contours: vec![c1.clone()],
+        closed_flags: vec![true],
+        anchors: Vec::new(),
+        editable: true,
+    };
+    let active_gc = vec![GlyphContour::new(ContourId(0), c0.clone())];
+    let _ = compute_master_compatibility_report(&active_gc, &[], std::slice::from_ref(&comp));
+    let _ = compute_master_kinks_and_crossings_for_layers(&active_gc, std::slice::from_ref(&comp));
+    let mut match_gc = active_gc.clone();
+    let _ = auto_match_contours_to_companion(&mut match_gc, &comp);
+
+    let link = CurvedTrajectoryLink {
+        node_id: NodeId(1),
+        companion_layer_index: 0,
+        control1: FontPoint::new(100.0, 120.0),
+        control2: if u.arbitrary()? {
+            Some(FontPoint::new(120.0, 180.0))
+        } else {
+            None
+        },
+    };
+    if let Some(interp) = evaluate_curved_master_contour_nodes(&c0, &c1, 0, &[link], t_val) {
+        for n in interp {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    let stems = detect_structural_stems_in_contours(&active_gc);
+    if let Some(st) = stems.first() {
+        let mut sc = vec![c0];
+        let mode = match u.int_in_range(0..=2)? {
+            0 => StemAdjustmentMode::SymmetricCenter,
+            1 => StemAdjustmentMode::LockLeft,
+            _ => StemAdjustmentMode::LockRight,
+        };
+        let _ = adjust_structural_stem_in_contours(&mut sc, &[true], st, pick_f64(u)?, mode, 0.0);
+    }
+    let _ = compute_measurement_rainbow_quads(&active_gc);
+    let _ = compute_icon_optical_balance(&active_gc);
+    Ok(())
+}
+
+fn chamber_4_hinting_hoi_and_brushes(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{
+        bresenham_pixel_cells, compute_hoi_overlay_geometry, compute_pixel_preview_cells_upm,
+        fit_calligraphic_brush_stroke, fit_freehand_contour_nodes, grid_fit_contour_nodes,
+        grid_fit_coord_upm, simplify_polyline_rdp, CalligraphicNibSpec, CalligraphicSample,
+        HoiSiblingContours,
+    };
+
+    let v1 = pick_f64(u)?;
+    let v2 = pick_f64(u)?;
+    let hint = PostScriptHint {
+        id: 1,
+        axis: if u.arbitrary()? {
+            PostScriptHintAxis::Horizontal
+        } else {
+            PostScriptHintAxis::Vertical
+        },
+        origin_upm: v1,
+        width_upm: v2,
+        is_ghost: u.arbitrary()?,
+        top_ghost: u.arbitrary()?,
+        start_node: None,
+        end_node: None,
+        selected: false,
+    };
+    let w = hint.effective_width_upm();
+    let (lo, hi) = hint.span_upm();
+    assert!(w.is_finite() && lo.is_finite() && hi.is_finite());
+    let _ = hint.telemetry_pill_label();
+    let _ = hint.hit_test_upm(FontPoint::new(v1, v2), v2.abs());
+
+    let ppem = u.int_in_range(0..=256_u16)?;
+    let mode = match u.int_in_range(0..=5)? {
+        0 => TrueTypeRoundingGrid::ToGrid,
+        1 => TrueTypeRoundingGrid::ToHalfGrid,
+        2 => TrueTypeRoundingGrid::ToDoubleGrid,
+        3 => TrueTypeRoundingGrid::DownToGrid,
+        4 => TrueTypeRoundingGrid::UpToGrid,
+        _ => TrueTypeRoundingGrid::Off,
+    };
+    let fitted = grid_fit_coord_upm(v1, u.int_in_range(0..=2048_u16)?, ppem, mode);
+    assert!(fitted.is_finite());
+
+    let nodes = vec![
+        Node::new(NodeId(1), 50.0, 0.0, NodeType::Corner),
+        Node::new(NodeId(2), 200.0, 0.0, NodeType::Corner),
+        Node::new(NodeId(3), 200.0, 500.0, NodeType::Corner),
+        Node::new(NodeId(4), 50.0, 500.0, NodeType::Corner),
+    ];
+    let tt_ins = TrueTypeVisualInstruction {
+        id: 1,
+        kind: TrueTypeInstructionKind::Delta,
+        source_node: None,
+        target_node: NodeId(1),
+        ppem,
+        round_mode: mode,
+        stem_index: None,
+        zone_index: None,
+        delta_pixels: v2,
+        x_axis: u.arbitrary()?,
+        selected: false,
+    };
+    let gf = grid_fit_contour_nodes(&nodes, 1000, ppem, true, &[tt_ins]);
+    for n in &gf {
+        assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+    }
+    let gcs = vec![GlyphContour::new(ContourId(0), nodes)];
+    let _ = compute_pixel_preview_cells_upm(&gcs, 1000, ppem);
+
+    let hoi_sib = HoiSiblingContours {
+        layer_names: vec!["L0".into(), "L1".into()],
+        contours_per_layer: vec![gcs.clone(), gcs],
+    };
+    let _ = compute_hoi_overlay_geometry(&[], Some(&hoi_sib));
+
+    let _ = bresenham_pixel_cells(
+        (0, 0),
+        (u.int_in_range(-20..=20)?, u.int_in_range(-20..=20)?),
+    );
+    let pts = vec![
+        FontPoint::new(0.0, 0.0),
+        FontPoint::new(50.0, 120.0),
+        FontPoint::new(140.0, 80.0),
+        FontPoint::new(220.0, 190.0),
+    ];
+    let _ = simplify_polyline_rdp(&pts, v1);
+    let mut next_nid = 900_u64;
+    let _ = fit_freehand_contour_nodes(&pts, u.arbitrary()?, &mut next_nid);
+    let nib = CalligraphicNibSpec {
+        min_width_upm: v1,
+        max_width_upm: v2,
+        base_angle_deg: v1,
+        tilt_influence: v2,
+    };
+    let samples = vec![
+        CalligraphicSample {
+            pos: FontPoint::new(0.0, 0.0),
+            pressure: v1,
+            tilt_x: v2,
+            tilt_y: v1,
+        },
+        CalligraphicSample {
+            pos: FontPoint::new(120.0, 180.0),
+            pressure: 0.8,
+            tilt_x: 15.0,
+            tilt_y: -10.0,
+        },
+        CalligraphicSample {
+            pos: FontPoint::new(260.0, 60.0),
+            pressure: 0.4,
+            tilt_x: -20.0,
+            tilt_y: 25.0,
+        },
+    ];
+    if let Some(c) = fit_calligraphic_brush_stroke(nib, &samples) {
+        for n in &c.nodes {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    Ok(())
+}
+
+fn chamber_5_kinetic_effects_and_baker(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{
+        bake_liquid_glass_to_colrv1_sublayers, evaluate_kinetic_glyph_contours,
+        evaluate_motion_path_pose_at_ratio, trim_contour_by_arc_ratio, BounceDirection,
+        KineticLayerScope, KineticPlaybackMode, KineticSymbolEffect, KineticTimelineState,
+        LiquidGlassRenderConfig, ReplaceFallback, ScaleDirection, SymbolLayerTag, WiggleAxis,
+    };
+
+    let v1 = pick_f64(u)?;
+    let v2 = pick_f64(u)?;
+    let c0 = GlyphContour::new(
+        ContourId(0),
+        vec![
+            Node::new(NodeId(1), 100.0, 100.0, NodeType::Corner),
+            Node::new(NodeId(2), 400.0, 100.0, NodeType::Corner),
+            Node::new(NodeId(3), 400.0, 400.0, NodeType::Corner),
+            Node::new(NodeId(4), 100.0, 400.0, NodeType::Corner),
+        ],
+    );
+    let scope = if u.arbitrary()? {
+        KineticLayerScope::ByLayer
+    } else {
+        KineticLayerScope::WholeSymbol
+    };
+    let effects = [
+        KineticSymbolEffect::Pulse { scope },
+        KineticSymbolEffect::Bounce {
+            direction: BounceDirection::Up,
+            scope,
+        },
+        KineticSymbolEffect::VariableColor {
+            cumulative: u.arbitrary()?,
+            reversing: u.arbitrary()?,
+            dim_inactive: u.arbitrary()?,
+        },
+        KineticSymbolEffect::Scale {
+            direction: ScaleDirection::Down,
+            scope,
+        },
+        KineticSymbolEffect::Appear {
+            direction: BounceDirection::Up,
+            draw_on: u.arbitrary()?,
+            scope,
+        },
+        KineticSymbolEffect::Disappear {
+            direction: BounceDirection::Down,
+            draw_off: u.arbitrary()?,
+            scope,
+        },
+        KineticSymbolEffect::Wiggle {
+            axis: WiggleAxis::CustomAngle(v1),
+            scope,
+        },
+        KineticSymbolEffect::Rotate {
+            clockwise: u.arbitrary()?,
+            scope,
+        },
+        KineticSymbolEffect::Breathe {
+            pulse_opacity: u.arbitrary()?,
+            scope,
+        },
+        KineticSymbolEffect::MagicReplace {
+            fallback: ReplaceFallback::DownUp,
+            scope,
+            target_contours: vec![c0.clone()],
+        },
+    ];
+    let eff = effects[u.int_in_range(0..=effects.len() - 1)?].clone();
+    let modes = [
+        KineticPlaybackMode::OneShot,
+        KineticPlaybackMode::Repeating {
+            repeat_delay_phase: v2,
+        },
+        KineticPlaybackMode::Continuous,
+        KineticPlaybackMode::VariableValue(v1),
+    ];
+    let mode = modes[u.int_in_range(0..=modes.len() - 1)?];
+    let t_eff = mode.effective_phase(v1);
+    assert!(t_eff.is_finite() && (0.0..=1.0).contains(&t_eff));
+    let timeline = KineticTimelineState {
+        effect: eff,
+        phase_t: t_eff,
+        speed_multiplier: 1.0,
+        playing: true,
+        looping: true,
+        playback_mode: mode,
+    };
+    let evaluated = evaluate_kinetic_glyph_contours(
+        std::slice::from_ref(&c0),
+        &[SymbolLayerTag::default()],
+        &[],
+        &timeline,
+    );
+    for (gc, alpha) in &evaluated {
+        assert!(alpha.is_finite());
+        for n in &gc.nodes {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    let trimmed = trim_contour_by_arc_ratio(&c0, v1, v2, u.arbitrary()?);
+    for n in &trimmed.nodes {
+        assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+    }
+    if let Some((pt, ang)) = evaluate_motion_path_pose_at_ratio(&c0, v1) {
+        assert!(pt.x.0.is_finite() && pt.y.0.is_finite() && ang.is_finite());
+    }
+    let baked = bake_liquid_glass_to_colrv1_sublayers(
+        std::slice::from_ref(&c0),
+        &LiquidGlassRenderConfig {
+            dome_radius_upm: v1,
+            smooth_union_k_upm: v2,
+            ior_base: pick_f32(u)?,
+            chromatic_dispersion: pick_f32(u)?,
+            specular_intensity: pick_f32(u)?,
+            tint_rgba: [120, 200, 255, 220],
+        },
+    );
+    for sub in &baked {
+        assert!(sub.opacity.is_finite());
+    }
+    Ok(())
+}
+
+fn chamber_6_and_7_text_rulers_and_controllers(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+    state: &mut GrafiaCanvasState,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{
+        compute_ruler_tick_steps_upm, import_w3c_icon_svg, snap_vector_45_degrees, CanvasIntent,
+        CanvasIntentMask, CanvasRotaryChannel, ScreenPoint, StylusAccessoryEvent,
+    };
+
+    let zoom = pick_f32(u)?;
+    let (minor, major) = compute_ruler_tick_steps_upm(zoom);
+    assert!(minor.is_finite() && major.is_finite() && minor > 0.0 && major >= minor);
+
+    let (sdx, sdy) = snap_vector_45_degrees(pick_f64(u)?, pick_f64(u)?);
+    assert!(sdx.is_finite() && sdy.is_finite());
+
+    let dir = if u.arbitrary()? {
+        WritingDirection::TopToBottom
+    } else {
+        WritingDirection::LeftToRight
+    };
+    state.set_writing_direction(dir);
+    let _ = state.adjust_left_kerning(match u.int_in_range(0..=3)? {
+        0 => i32::MIN,
+        1 => i32::MAX,
+        2 => -50,
+        _ => 50,
+    });
+
+    // Mutational adversarial SVG & JSON byte fuzzing
+    let raw_len = u.int_in_range(0..=64_usize)?;
+    let mut fuzz_bytes = vec![0_u8; raw_len];
+    u.fill_buffer(&mut fuzz_bytes)?;
+    let fuzz_str = String::from_utf8_lossy(&fuzz_bytes);
+    let _ = import_w3c_icon_svg(&fuzz_str);
+    let wrapped_svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{fuzz_str}\"><g transform=\"{fuzz_str}\"><path d=\"{fuzz_str}\"/></g></svg>"
+    );
+    let _ = import_w3c_icon_svg(&wrapped_svg);
+    let _ = serde_json::from_str::<CanvasDocumentScene>(&fuzz_str);
+
+    for ch in CanvasRotaryChannel::ALL {
+        let _ = state.step_rotary_encoder(ch, pick_f64(u)?);
+    }
+    let intent = CanvasIntent::ALL[u.int_in_range(0..=CanvasIntent::ALL.len() - 1)?];
+    state.set_intent_latched(intent, u.arbitrary()?);
+    state.set_external_intents(CanvasIntentMask::from_intent(intent));
+    let _ = state.dispatch_stylus_accessory_event(match u.int_in_range(0..=2)? {
+        0 => StylusAccessoryEvent::DoubleTap,
+        1 => StylusAccessoryEvent::Squeeze {
+            pos: ScreenPoint::new(pick_f32(u)?, pick_f32(u)?),
+        },
+        _ => StylusAccessoryEvent::BarrelHold(u.arbitrary()?),
+    });
+    let tel = state.controller_telemetry();
+    assert!(tel.primary_rotary.normalized_ratio.is_finite());
+    state.clear_external_intents();
+    Ok(())
+}
+
+fn chamber_8_full_overlay_multiview_stress(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+    ctx: &egui::Context,
+    sim_time: &mut f64,
+    state: &mut GrafiaCanvasState,
+    theme: &GrafiaTheme,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::adapters::{CanvasViewMode, GrafiaCanvasWidget};
+
+    let all_on = u.arbitrary()?;
+    state.show_master_compatibility = all_on;
+    state.show_extra_nodes = all_on;
+    state.show_node_coordinates = all_on;
+    state.show_background_nodes = all_on;
+    state.show_component_piece_frames = all_on;
+    state.show_hoi_diamonds = all_on;
+    state.show_tunni_lines = all_on;
+    state.show_selection_info_hud = all_on;
+    state.show_smart_corner_pins = all_on;
+    state.curve_harmony.show_curvature_comb = all_on;
+    state.curve_harmony.show_outline_audit = all_on;
+    state.curve_harmony.show_measurement_rainbow = all_on;
+    state.curve_harmony.show_optical_rhythm_fill = all_on;
+    state.curve_harmony.show_stem_gauge = all_on;
+    state.curve_harmony.show_visual_centroid = all_on;
+    state.show_mark_cloud = all_on;
+    state.show_rulers = all_on;
+    state.show_guides = all_on;
+    state.show_grid = all_on;
+    state.show_bounding_box = all_on;
+    state.show_bounding_box_slanted = all_on;
+    state.show_pixel_preview_ppem = if all_on {
+        Some(u.int_in_range(8..=48_u16)?)
+    } else {
+        None
+    };
+    state.view_mode = match u.int_in_range(0..=3)? {
+        0 => CanvasViewMode::EditWireframe,
+        1 => CanvasViewMode::PreviewFilled,
+        2 => CanvasViewMode::ShapeThumbnail,
+        _ => CanvasViewMode::LiquidGlass,
+    };
+    *sim_time += 0.016;
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        )),
+        time: Some(*sim_time),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(raw, |ui| {
+        let _ = GrafiaCanvasWidget::new(state, theme)
+            .with_size(egui::vec2(600.0, 440.0))
+            .show(ui);
+    });
+    out.textures_delta.clear();
+    let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
+    let pix = grafia::adapters::rasterize_canvas_subregion(state, theme, 96, 72);
+    assert_eq!((pix.width(), pix.height()), (96, 72));
+    let preview_pix = grafia::render::rasterize_preview_panel(
+        state,
+        &grafia::render::PreviewPanelConfig::default(),
+        120,
+        48,
+    );
+    assert_eq!((preview_pix.width(), preview_pix.height()), (120, 48));
+    Ok(())
+}
+
+#[test]
+fn tc_maturity_018_fase13_eight_chamber_full_codebase_arbtest_torture_harvester() {
+    let theme = GrafiaTheme::sonoma_default();
+
+    arbtest::arbtest(|u| {
+        let ctx = egui::Context::default();
+        let mut sim_time = 1.0_f64;
+        let mut state = match u.int_in_range(0..=2)? {
+            0 => GrafiaCanvasState::init_glyph_o(),
+            1 => GrafiaCanvasState::init_glyph_a(),
+            _ => GrafiaCanvasState::new(theme.clone()),
+        };
+        let steps = u.int_in_range(1..=4_usize)?;
+        for _ in 0..steps {
+            match u.int_in_range(0..=6)? {
+                0 => chamber_1_egui_events_and_dispatcher(
+                    u,
+                    &ctx,
+                    &mut sim_time,
+                    &mut state,
+                    &theme,
+                )?,
+                1 => chamber_2_cagd_curve_surgery(u)?,
+                2 => chamber_3_multi_master_and_stems(u)?,
+                3 => chamber_4_hinting_hoi_and_brushes(u)?,
+                4 => chamber_5_kinetic_effects_and_baker(u)?,
+                5 => chamber_6_and_7_text_rulers_and_controllers(u, &mut state)?,
+                _ => chamber_8_full_overlay_multiview_stress(
+                    u,
+                    &ctx,
+                    &mut sim_time,
+                    &mut state,
+                    &theme,
+                )?,
+            }
+            assert!(
+                state.validate_invariants().is_ok(),
+                "Fase 13 8-Chamber arbtest invariant breach: {:?}",
+                state.validate_invariants()
+            );
+        }
+        Ok(())
+    })
+    .budget_ms(1500);
+}

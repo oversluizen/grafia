@@ -13,15 +13,21 @@ use crate::core::math_consts::{
 use kurbo::{BezPath, Point};
 
 #[must_use]
-pub(crate) fn wrap_angle_pi(mut angle: f64) -> f64 {
-    debug_assert!(angle.is_finite());
-    while angle > PI_F64 {
-        angle -= TAU_F64;
+pub(crate) fn wrap_angle_pi(angle: f64) -> f64 {
+    if !angle.is_finite() {
+        return 0.0;
     }
-    while angle < -PI_F64 {
-        angle += TAU_F64;
+    if (-PI_F64..=PI_F64).contains(&angle) {
+        return angle;
     }
-    angle
+    let wrapped = angle - (angle / TAU_F64).round() * TAU_F64;
+    let out = if (-PI_F64..=PI_F64).contains(&wrapped) {
+        wrapped
+    } else {
+        (angle + PI_F64).rem_euclid(TAU_F64) - PI_F64
+    };
+    debug_assert!(out.is_finite() && (-PI_F64..=PI_F64).contains(&out));
+    out
 }
 
 pub(crate) fn solve_linear_system(a: &mut [Vec<f64>], b: &mut [f64]) -> Option<Vec<f64>> {

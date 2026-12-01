@@ -4,11 +4,11 @@
 use crate::adapters::state::{CanvasTool, GrafiaCanvasState};
 use crate::core::math_consts::{
     BRUSH_MAX_RADIUS_DP, BRUSH_MIN_RADIUS_DP, HOBBY_TENSION_MAX, HOBBY_TENSION_MIN,
-    MAX_VIEWPORT_ZOOM, MIN_VIEWPORT_ZOOM, PERCENT_SCALE_FACTOR, ROTARY_ANGLE_STEP_DEG,
-    ROTARY_BRUSH_RADIUS_STEP_DP, ROTARY_CORNER_MAX_RADIUS_UPM, ROTARY_CORNER_MIN_RADIUS_UPM,
-    ROTARY_CORNER_RADIUS_STEP_UPM, ROTARY_HOBBY_TENSION_STEP, ROTARY_ITALIC_MAX_ABS_DEG,
-    ROTARY_STEM_STEP_UPM, ROTARY_TUNNI_RATIO_STEP, ROTARY_ZOOM_STEP_FRAC, SOLVER_DET_EPSILON,
-    TUNNI_MAX_RATIO, TUNNI_MIN_RATIO,
+    MAX_ROTARY_DELTA_TICKS, MAX_VIEWPORT_ZOOM, MIN_VIEWPORT_ZOOM, PERCENT_SCALE_FACTOR,
+    ROTARY_ANGLE_STEP_DEG, ROTARY_BRUSH_RADIUS_STEP_DP, ROTARY_CORNER_MAX_RADIUS_UPM,
+    ROTARY_CORNER_MIN_RADIUS_UPM, ROTARY_CORNER_RADIUS_STEP_UPM, ROTARY_HOBBY_TENSION_STEP,
+    ROTARY_ITALIC_MAX_ABS_DEG, ROTARY_STEM_STEP_UPM, ROTARY_TUNNI_RATIO_STEP,
+    ROTARY_ZOOM_STEP_FRAC, SOLVER_DET_EPSILON, TUNNI_MAX_RATIO, TUNNI_MIN_RATIO,
 };
 use crate::core::{
     CanvasHapticEvent, CanvasRotaryChannel, NodeType, RotaryTelemetryInfo, ScreenPoint,
@@ -21,6 +21,7 @@ impl GrafiaCanvasState {
         if !delta_ticks.is_finite() || delta_ticks.abs() <= SOLVER_DET_EPSILON {
             return false;
         }
+        let delta_ticks = delta_ticks.clamp(-MAX_ROTARY_DELTA_TICKS, MAX_ROTARY_DELTA_TICKS);
         let (changed, clamped) = match channel {
             CanvasRotaryChannel::ContextPrimary => self.step_context_primary_rotary(delta_ticks),
             CanvasRotaryChannel::ViewportZoom => self.step_viewport_zoom_rotary(delta_ticks),

@@ -31,7 +31,6 @@ pub fn evaluate_curved_master_point(
     link: Option<&CurvedTrajectoryLink>,
     t: f64,
 ) -> FontPoint {
-    debug_assert!(t.is_finite());
     let tc = if t.is_finite() {
         t.clamp(0.0, 1.0)
     } else {
