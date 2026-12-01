@@ -10,7 +10,7 @@ documentation = "https://docs.rs/grafia"
 readme = "README.md"
 keywords = ["egui", "bezier", "glyph", "font-editor", "vector-canvas"]
 categories = ["gui", "graphics", "rendering::data-formats", "mathematics"]
-exclude = ["SPEC-*.md", "docs/assets/**", "tests/**", "dist/**", "index.html", ".cargo/**"]
+exclude = ["SPEC-*.md", "docs/assets/**", "tests/**", "dist/**", "index.html", ".cargo/**", "fuzz/**", "benches/**", "scripts/**"]
 autotests = false
 autoexamples = false
 
@@ -35,6 +35,7 @@ egui-macview = { version = "0.9.2", path = "../egui-macview" }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 approx = "0.5"
 arbtest = "0.3"
+criterion = "0.5"
 rstest = "0.24"
 image = "0.25"
 proptest = "1.6"
@@ -150,6 +151,11 @@ path = "tests/v0150_complete_tests.rs"
 [[example]]
 name = "vector_canvas_demo"
 path = "examples/vector_canvas_demo.rs"
+
+[[bench]]
+name = "canvas_120hz_bench"
+path = "benches/canvas_120hz_bench.rs"
+harness = false
 
 [lints.rust]
 unsafe_code = "forbid"

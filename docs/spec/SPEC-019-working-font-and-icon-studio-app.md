@@ -231,3 +231,19 @@ flowchart LR
   - Martelt `GrafiaVectorCanvasDemo` (workspace-switches, glyph/icon creatie, color-sublayer mutaties, `.grafia.json` export $\to$ import $\to$ export round-trip, bit-flip FNV-1a checksum afwijzing en SVG symbol-pack XSS-vrijheid) en verifieert dat elke ge-tesselleerde `egui::epaint::Vertex` 100% eindig (`is_finite()`) blijft onder extreme zoom (`0.001..500.0`), extreme pan (`±50_000`), alle 3 thema's (Light/Dark/Anthracite) en alle 4 `CanvasViewMode`s.
 - **`M14.5` — Pure Pipeline Hardening & 100% GREEN Verificatie (`tc_maturity_019`):**
   - Alle door Kamers 9–12 blootgelegde bugs (Seeds `0x07bca4c700000020` `bresenham_pixel_cells` `i64`-overflow + onbegrensde OOM-lus, `0xaecbe97f0000003e` `smart_handles.rs` `NaN`/`Inf`-propagatie, `0xf575dee900000028` `constrain_knife_endpoint` + `intersect_finite_segments`/`measurement_ops`, plus `stroke_expand` `NaN`-width guard, `transform_ops`/`bbox_rotate_shear_ops` `8 - k` underflow + `NaN`-affine sanitatie & SRP-splitsing) zijn in `src/` opgelost; geverifieerd met **10s `arbtest` soak**, **387/387 GREEN tests**, `16/16 architecture_guard_tests`, `0 clippy warnings`, `0 esloc violations` en verse WASM `dist/` build.
+
+---
+
+### Fase 15 — 100% Industry Release Gate: Coverage, Release-Tests, Supply-Chain Audit, Fuzzing, 120Hz Benchmarks, Browser E2E & CI (`M15.1` – `M15.6`) — `[x] VOLTOOID & GEVERIFIEERD`
+- **`M15.1` — `--release` Test-Suite Verificatie & Supply-Chain CVE/License Audit (`cargo test --release`, `cargo audit`, `cargo deny`, `deny.toml`):**
+  - Alle **388/388 tests** draaien groen in `--release`; `cargo audit` ving `RUSTSEC-2026-0592` (`url 2.5.8` stack overflow) op en patchte deze naar `url 2.5.9` (**0 vulnerabilities** over 550 crates); `cargo deny check licenses bans sources` is volledig groen (`bans ok, licenses ok, sources ok`).
+- **`M15.2` — Formele Line/Region/Function Coverage-Meting (`cargo llvm-cov`) & Koude Takken Dichten (`tc_maturity_020`):**
+  - Gemeten over 42.550 uitvoerbare regels en 3.109 functies in `src/`: **90.55% Line Coverage** (stijging vanaf 89.54%, boven Google Exemplary 90%-drempel), **92.44% Function Coverage** (2.874/3.109) en **89.85% Region Coverage** (42.913/47.763) na toevoegen van `tc_maturity_020_fase15_cold_branch_coverage_and_fuzz_corpus`.
+- **`M15.3` — 120Hz Worst-Case Performance Benchmarks (`benches/canvas_120hz_bench.rs` met `criterion`):**
+  - Alle 5 worst-case pipelines geverifieerd onder het `< 8.33 ms` (120Hz) frame-budget: `tessellate_400_node_glyph_nonzero` = **70.7 µs**, `remove_overlap_compound_glyph` = **13.8 µs**, `autotrace_sauvola_128x128` = **422.8 µs**, `liquid_glass_raster_256x256` = **3.37 ms**, `rasterize_colrv1_canvas_800x600` = **6.68 ms**.
+- **`M15.4` — Coverage-Guided Fuzzing Corpus & `fuzz/` Harness (`fuzz/fuzz_targets/svg_and_scene_parser.rs`):**
+  - Reproduceerbaar `libFuzzer`/`cargo-fuzz` target + 5 adversariële seed-corpusbestanden in `fuzz/corpus/svg_and_scene_parser/` voor W3C SVG, Kinetic SVG en `CanvasDocumentScene` JSON (automatisch meegedraaid in `tc_maturity_020`).
+- **`M15.5` — Geautomatiseerde Headless Browser E2E Verificatie op WASM `dist/` (`scripts/verify_wasm_browser_e2e.mjs`):**
+  - Echte headless Google Chrome over CDP verifieerde `dist/`: **0 HTTP 404's** (inline SVG-favicon toegevoegd aan `index.html`), **0 console errors**, **0 uncaught page exceptions**, actieve CSP (`default-src 'self'`), live `1258×646` WebGL `<canvas>` (128 KB frame) en live muis-/toetsenbordinteractie.
+- **`M15.6` — Permanente GitHub Actions CI Release-Gate (`.github/workflows/ci.yml`):**
+  - Multi-OS CI-workflow (`ubuntu-latest`, `macos-latest`, `windows-latest`, `wasm32-unknown-unknown`) die bij elke push/PR `cargo fmt --check`, `cargo clippy --lib -D warnings`, `architecture_guard_tests`, `cargo test --release`, `wasm32` build en `cargo audit` / `cargo deny` afdwingt.

@@ -3099,3 +3099,152 @@ fn tc_maturity_019_fase14_industry_tier_extreme_arbtest_gauntlet() {
     })
     .budget_ms(budget);
 }
+
+#[test]
+fn tc_maturity_020_fase15_cold_branch_coverage_and_fuzz_corpus() {
+    use grafia::adapters::{rasterize_canvas_subregion, GrafiaCanvasWidget};
+    use grafia::core::{
+        import_kinetic_symbol_svg, import_w3c_icon_svg, CanvasDocumentScene, GuideAlignment,
+        ScreenPoint, SelectionInfoAction,
+    };
+    use grafia::tokens::{GlyphArchetype, GlyphPointToken, OffCurveHandleShape};
+    use std::path::Path;
+
+    // 1. Replay every seed file in fuzz/corpus/svg_and_scene_parser/
+    let corpus_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fuzz")
+        .join("corpus")
+        .join("svg_and_scene_parser");
+    let entries: Vec<_> = std::fs::read_dir(&corpus_dir)
+        .expect("fuzz corpus dir must exist")
+        .filter_map(Result::ok)
+        .collect();
+    assert!(
+        entries.len() >= 5,
+        "Expected >= 5 fuzz seed corpus files in {:?}",
+        corpus_dir
+    );
+    for entry in entries {
+        let bytes = std::fs::read(entry.path()).expect("read fuzz seed");
+        let text = String::from_utf8_lossy(&bytes);
+        if let Ok(doc) = import_w3c_icon_svg(&text) {
+            for sub in &doc.sublayers {
+                assert!(sub.opacity.is_finite());
+                for c in &sub.contours {
+                    for n in &c.nodes {
+                        assert!(
+                            n.point.x.0.is_finite()
+                                && n.point.y.0.is_finite()
+                                && n.point.x.0.abs() <= 100_000.0
+                                && n.point.y.0.abs() <= 100_000.0
+                        );
+                    }
+                }
+            }
+        }
+        let _ = import_kinetic_symbol_svg(&text);
+        if let Ok(scene) = serde_json::from_str::<CanvasDocumentScene>(&text) {
+            let mut st = GrafiaCanvasState::new(GrafiaTheme::sonoma_default());
+            st.load_document_scene(scene);
+            assert!(st.validate_invariants().is_ok());
+        }
+    }
+
+    // 2. Exercise cold branches in selection_info_controller.rs (guide actions, single/multi node actions, CenterInWidth)
+    let mut state = GrafiaCanvasState::init_glyph_o();
+    assert!(state.apply_selection_info_action(SelectionInfoAction::CenterInWidth));
+    let on_id = state
+        .first_oncurve_with_adjacent_offcurve()
+        .expect("oncurve");
+    state.select_only_node(on_id);
+    assert!(
+        state.apply_selection_info_action(SelectionInfoAction::SetOnCurvePosition(FontPoint::new(
+            305.0, 12.0
+        )))
+    );
+    let off_id = state.contours[0][1].id;
+    state.select_only_node(off_id);
+    assert!(
+        state.apply_selection_info_action(SelectionInfoAction::SetOffCurvePosition(
+            FontPoint::new(410.0, 20.0)
+        ))
+    );
+    assert!(state
+        .apply_selection_info_action(SelectionInfoAction::SetOffCurveDelta { dx: 5.0, dy: -5.0 }));
+    let _ = state.apply_selection_info_action(SelectionInfoAction::SetHandleLength(95.0));
+
+    state.select_all_nodes();
+    let _ = state.apply_selection_info_action(SelectionInfoAction::SetMultiOrigin(FontPoint::new(
+        50.0, 10.0,
+    )));
+    let _ = state.apply_selection_info_action(SelectionInfoAction::SetMultiSize {
+        width: Some(480.0),
+        height: Some(620.0),
+    });
+
+    let _gid = state.add_local_guide(FontPoint::new(200.0, 300.0), 15.0);
+    assert!(
+        state.apply_selection_info_action(SelectionInfoAction::SetGuideOrigin(FontPoint::new(
+            220.0, 320.0
+        )))
+    );
+    assert!(state.apply_selection_info_action(SelectionInfoAction::SetGuideAngle(30.0)));
+    assert!(
+        state.apply_selection_info_action(SelectionInfoAction::SetGuideAlignment(
+            GuideAlignment::Center
+        ))
+    );
+    assert!(state.apply_selection_info_action(SelectionInfoAction::SetGuideLockAngle(true)));
+    assert!(state.apply_selection_info_action(SelectionInfoAction::SetGuideMeasurement(true)));
+    if let Some(g) = state.guides.first_mut() {
+        g.thickness = grafia::snapping::GuideThickness::FontUnits(40.0);
+    }
+
+    // 3. Exercise cold branches in loupe_pixmap_pass, guide_band_and_loupe_overlays, bbox_and_direction_overlays
+    let mut theme = GrafiaTheme::sonoma_default();
+    theme.edit_canvas.full_crosshair_cursor = true;
+    state.select_all_nodes();
+    state.show_bounding_box = true;
+    state.show_bounding_box_slanted = true;
+    state.selection_angle_deg = 12.0;
+    state.show_guides = true;
+    state.show_selection_info_hud = true;
+    state.preferences.fill_active_glyph_while_editing = true;
+    state.preferences.show_touch_precision_loupe = true;
+    state.cursor_screen_pos = Some(ScreenPoint::new(240.0, 200.0));
+
+    for shape in [
+        OffCurveHandleShape::Circle,
+        OffCurveHandleShape::Square,
+        OffCurveHandleShape::Cross,
+    ] {
+        theme.edit_canvas.handle_shape = shape;
+        state.theme = theme.clone();
+        let pix = rasterize_canvas_subregion(&state, &theme, 320, 240);
+        assert_eq!((pix.width(), pix.height()), (320, 240));
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(320.0, 240.0),
+            )),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| {
+            let _ = GrafiaCanvasWidget::new(&mut state, &theme)
+                .with_size(egui::vec2(320.0, 240.0))
+                .show(ui);
+        });
+        out.textures_delta.clear();
+        let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
+    }
+
+    // 4. Exercise tokens::archetypes_tokens cold helpers
+    let pt_tok = GlyphPointToken::from((10.0, 20.0));
+    assert_eq!(pt_tok, GlyphPointToken::new(10.0, 20.0));
+    for arch in GlyphArchetype::all() {
+        assert!(!arch.button_label().is_empty());
+    }
+    assert!(state.validate_invariants().is_ok());
+}
