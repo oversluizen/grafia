@@ -2391,3 +2391,711 @@ fn tc_maturity_018_fase13_eight_chamber_full_codebase_arbtest_torture_harvester(
     })
     .budget_ms(1500);
 }
+
+fn chamber_9_autotrace_strokes_symmetry_knockout_and_shapebuilder(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{
+        apply_knockout_halo_masks_to_sublayers, apply_shape_builder_regions_to_contours,
+        audit_and_normalize_icon_contours, build_expanded_knockout_halo_nodes,
+        compute_optical_oblique_contours, compute_radial_symmetry_contours,
+        compute_shape_builder_regions, compute_variable_width_handle_pins,
+        expand_single_contour_stroke, expand_variable_width_contour,
+        resolve_sublayers_for_color_mode, trace_background_image, AutoTraceConfig,
+        AutoTraceThresholdMode, ContourStrokeStyle, LineCapStyle, LineJoinStyle,
+        RadialSymmetrySpec, ShapeBuilderOp, StrokePosition, SymbolColorRenderingMode,
+        SymbolHierarchyLevel, SymbolLayerTag, VariableWidthStrokeSpec, WidthNodeSample,
+    };
+    use grafia::tokens::CanvasBackgroundImage;
+
+    let v1 = pick_f64(u)?;
+    let v2 = pick_f64(u)?;
+    let mut next_cid = 20_000_usize;
+    let mut next_nid = 80_000_u64;
+
+    // 1. Auto-trace with adversarial RGBA dimensions, truncated buffers, NaN Sauvola & collinear/NaN homography
+    let (w, h) = match u.int_in_range(0..=4)? {
+        0 => (0_u32, 0_u32),
+        1 => (1_u32, 1_u32),
+        2 => (2_u32, 2_u32),
+        3 => (8_u32, 8_u32),
+        _ => (12_u32, 8_u32),
+    };
+    let expected_len = (w as usize) * (h as usize) * 4;
+    let pixels = if u.arbitrary()? && expected_len >= 4 {
+        // Deliberately truncated or checkerboard RGBA buffer
+        if u.arbitrary()? {
+            vec![0_u8; 4]
+        } else {
+            (0..expected_len)
+                .map(|i| if (i / 4) % 2 == 0 { 0_u8 } else { 255_u8 })
+                .collect()
+        }
+    } else {
+        vec![if u.arbitrary()? { 0_u8 } else { 255_u8 }; expected_len]
+    };
+    let bg = CanvasBackgroundImage::new(pixels, w, h);
+    let quad = match u.int_in_range(0..=3)? {
+        0 => None,
+        1 => Some([(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]),
+        2 => Some([(v1, v2), (v2, v1), (100.0, 100.0), (0.0, 100.0)]),
+        _ => Some([(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)]),
+    };
+    let trace_cfg = AutoTraceConfig {
+        threshold_mode: if u.arbitrary()? {
+            AutoTraceThresholdMode::GlobalLuminance(u.arbitrary::<u8>()?)
+        } else {
+            AutoTraceThresholdMode::AdaptiveLocal {
+                window_radius_px: match u.int_in_range(0..=2)? {
+                    0 => 0,
+                    1 => 3,
+                    _ => u16::MAX,
+                },
+                bias_k: pick_f32(u)?,
+            }
+        },
+        perspective_quad_px: quad,
+        invert_polarity: u.arbitrary()?,
+        min_speckle_area_px2: pick_f64(u)?,
+        rdp_tolerance_px: pick_f64(u)?,
+        corner_angle_deg: pick_f64(u)?,
+        fit_error_upm: pick_f64(u)?,
+        snap_extrema: u.arbitrary()?,
+    };
+    for gc in trace_background_image(&bg, &trace_cfg) {
+        for n in &gc.nodes {
+            assert!(
+                n.point.x.0.is_finite() && n.point.y.0.is_finite(),
+                "AutoTrace emitted non-finite node"
+            );
+        }
+    }
+
+    // 2. Stroke expansion & Variable-width stroke with extreme / NaN / negative widths
+    let mut rect_a = GlyphContour::new(
+        ContourId(0),
+        vec![
+            Node::new(NodeId(1), 80.0, 80.0, NodeType::Corner),
+            Node::new(NodeId(2), 320.0, 80.0, NodeType::Corner),
+            Node::new(NodeId(3), 320.0, 320.0, NodeType::Corner),
+            Node::new(NodeId(4), 80.0, 320.0, NodeType::Corner),
+        ],
+    );
+    rect_a.closed = u.arbitrary()?;
+    let style = ContourStrokeStyle {
+        width: v1,
+        height: v2,
+        position: match u.int_in_range(0..=2)? {
+            0 => StrokePosition::Center,
+            1 => StrokePosition::InsideLeft,
+            _ => StrokePosition::OutsideRight,
+        },
+        cap_start: match u.int_in_range(0..=2)? {
+            0 => LineCapStyle::Butt,
+            1 => LineCapStyle::Round,
+            _ => LineCapStyle::Square,
+        },
+        cap_end: LineCapStyle::Round,
+        join: match u.int_in_range(0..=2)? {
+            0 => LineJoinStyle::Miter,
+            1 => LineJoinStyle::Round,
+            _ => LineJoinStyle::Bevel,
+        },
+    };
+    for gc in expand_single_contour_stroke(&rect_a, style, &mut next_cid, &mut next_nid) {
+        for n in &gc.nodes {
+            assert!(
+                n.point.x.0.is_finite() && n.point.y.0.is_finite(),
+                "expand_single_contour_stroke emitted non-finite node"
+            );
+        }
+    }
+
+    let vw_spec = VariableWidthStrokeSpec {
+        contour_id: ContourId(0),
+        samples: vec![
+            WidthNodeSample {
+                arc_ratio_t: v1,
+                width_left_upm: v2,
+                width_right_upm: v1,
+            },
+            WidthNodeSample {
+                arc_ratio_t: 0.5,
+                width_left_upm: 20.0,
+                width_right_upm: v2,
+            },
+            WidthNodeSample {
+                arc_ratio_t: 0.0,
+                width_left_upm: -10.0,
+                width_right_upm: 15.0,
+            },
+        ],
+        cap_style: LineCapStyle::Round,
+    };
+    let _ = compute_variable_width_handle_pins(
+        std::slice::from_ref(&rect_a),
+        std::slice::from_ref(&vw_spec),
+    );
+    for exp_vw in expand_variable_width_contour(&rect_a, &vw_spec, &mut next_nid) {
+        for n in &exp_vw.nodes {
+            assert!(
+                n.point.x.0.is_finite() && n.point.y.0.is_finite(),
+                "expand_variable_width_contour emitted non-finite node"
+            );
+        }
+    }
+
+    // 3. Knockout halo, Color modes, Radial symmetry (0..=255), Optical oblique, Clean & ShapeBuilder
+    let rect_b = GlyphContour::new(
+        ContourId(1),
+        vec![
+            Node::new(NodeId(11), 200.0, 200.0, NodeType::Corner),
+            Node::new(NodeId(12), 440.0, 200.0, NodeType::Corner),
+            Node::new(NodeId(13), 440.0, 440.0, NodeType::Corner),
+            Node::new(NodeId(14), 200.0, 440.0, NodeType::Corner),
+        ],
+    );
+    let pair = vec![rect_a.clone(), rect_b.clone()];
+    for halo in build_expanded_knockout_halo_nodes(&pair, v1, &mut next_nid) {
+        for n in &halo {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    let mut subs = vec![
+        CanvasColorSublayer {
+            id: 1,
+            name: "Base".into(),
+            contours: vec![rect_a.clone()],
+            paint: ColorLayerPaint::Solid {
+                rgba: [30, 80, 220, 255],
+            },
+            opacity: pick_f32(u)?,
+            visible: true,
+            locked: false,
+        },
+        CanvasColorSublayer {
+            id: 2,
+            name: "Top".into(),
+            contours: vec![rect_b],
+            paint: ColorLayerPaint::Solid {
+                rgba: [220, 40, 40, 255],
+            },
+            opacity: pick_f32(u)?,
+            visible: true,
+            locked: false,
+        },
+    ];
+    let tags = vec![
+        SymbolLayerTag {
+            hierarchy_level: SymbolHierarchyLevel::Primary,
+            knockout_margin_upm: v1,
+            ..Default::default()
+        },
+        SymbolLayerTag {
+            hierarchy_level: SymbolHierarchyLevel::Secondary,
+            knockout_margin_upm: v2,
+            ..Default::default()
+        },
+    ];
+    apply_knockout_halo_masks_to_sublayers(&mut subs, &tags, &mut next_nid);
+    let cmode = match u.int_in_range(0..=3)? {
+        0 => SymbolColorRenderingMode::Multicolor,
+        1 => SymbolColorRenderingMode::Monochrome {
+            tint_rgba: [10, 20, 30, 255],
+        },
+        2 => SymbolColorRenderingMode::Hierarchical {
+            primary_rgba: [40, 120, 240, 255],
+        },
+        _ => SymbolColorRenderingMode::Palette {
+            colors_rgba: [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]],
+        },
+    };
+    for rs in resolve_sublayers_for_color_mode(&subs, &tags, cmode) {
+        assert!(rs.opacity.is_finite() && (0.0..=1.0).contains(&rs.opacity));
+    }
+
+    let sym = RadialSymmetrySpec {
+        fold_count: u.arbitrary::<u8>()?,
+        center: FontPoint::new(v1, v2),
+        dihedral_mirror: u.arbitrary()?,
+    };
+    for gc in compute_radial_symmetry_contours(std::slice::from_ref(&rect_a), &sym, &mut next_nid) {
+        for n in &gc.nodes {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    for gc in compute_optical_oblique_contours(&pair, v1, u.arbitrary()?, &mut next_nid) {
+        for n in &gc.nodes {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    for gc in audit_and_normalize_icon_contours(&pair, Some(v1), &mut next_nid) {
+        for n in &gc.nodes {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    let regions = compute_shape_builder_regions(&pair);
+    if !regions.is_empty() {
+        let rids: Vec<u32> = regions.iter().take(2).map(|r| r.region_id).collect();
+        let op = if u.arbitrary()? {
+            ShapeBuilderOp::Merge
+        } else {
+            ShapeBuilderOp::Erase
+        };
+        if let Some(res) = apply_shape_builder_regions_to_contours(&pair, &rids, op, &mut next_nid)
+        {
+            for gc in res {
+                for n in &gc.nodes {
+                    assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn chamber_10_knife_bbox_primitives_bresenham_tidy_and_magic_replace(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{
+        align_selected_nodes, audit_contours_outlines, bresenham_pixel_cells,
+        build_circle_contour_nodes, build_rectangle_contour_nodes,
+        compute_bbox_rotate_or_slant_affine, compute_bbox_rotation_deg_and_affine,
+        compute_bbox_scale_affine, compute_bbox_shear_affine,
+        compute_measurement_ray_intersections, compute_measurement_typographic_angle_deg,
+        compute_tangent_extension_snaps_in_contours, constrain_knife_endpoint,
+        correct_path_direction_layer, evaluate_magic_replace_glyph_contours,
+        format_measurement_value, harmonize_contour_cubic_segments, intersect_finite_segments,
+        knife_add_nodes_in_layer, knife_cut_paths_in_layer, pixel_cell_bounds_upm,
+        project_pointer_onto_smart_handle, slant_point, smart_handle_upm_position,
+        snap_to_pixel_cell, tidy_up_contours, unslant_point, BBoxAction, CanvasSmartHandle,
+        ComponentId, KineticLayerScope, ReplaceFallback, ScreenPoint, SelectionBounds,
+        TransformGridAnchor, ViewportTransform,
+    };
+
+    let v1 = pick_f64(u)?;
+    let v2 = pick_f64(u)?;
+    let mut next_nid = 90_000_u64;
+
+    let mut contours = vec![vec![
+        Node::new(NodeId(1), 100.0, 100.0, NodeType::Corner),
+        Node::new(NodeId(2), 400.0, 100.0, NodeType::Corner),
+        Node::new(NodeId(3), 400.0, 400.0, NodeType::Corner),
+        Node::new(NodeId(4), 100.0, 400.0, NodeType::Corner),
+    ]];
+    let mut closed_flags = vec![u.arbitrary()?];
+
+    // 1. Knife, measurement rays, primitives & Bresenham integer/OOM bounds
+    let p_a = FontPoint::new(v1, v2);
+    let p_b = FontPoint::new(v2, v1);
+    let constrained = constrain_knife_endpoint(p_a, p_b, u.arbitrary()?);
+    assert!(constrained.x.0.is_finite() && constrained.y.0.is_finite());
+    let _ = intersect_finite_segments(
+        FontPoint::new(0.0, 0.0),
+        FontPoint::new(500.0, 500.0),
+        p_a,
+        p_b,
+    );
+    let _ = knife_add_nodes_in_layer(&mut contours, &closed_flags, p_a, p_b, &mut next_nid);
+    let _ = knife_cut_paths_in_layer(&mut contours, &mut closed_flags, p_a, p_b, &mut next_nid);
+    for c in &contours {
+        for n in c {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    let _ =
+        compute_measurement_ray_intersections(&contours, &closed_flags, v1, v2, 250.0, p_a, p_b);
+    let ang = compute_measurement_typographic_angle_deg(p_a, p_b);
+    assert!(ang.is_finite());
+    let _ = format_measurement_value(v1);
+
+    let rect_nodes = build_rectangle_contour_nodes(v1, v2, v2, v1, &mut next_nid);
+    let circ_nodes = build_circle_contour_nodes(v1, v2, v2, v1, &mut next_nid);
+    for n in rect_nodes.iter().chain(circ_nodes.iter()) {
+        assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+    }
+    let cell = snap_to_pixel_cell(p_a, v2);
+    let (bx0, by0, bx1, by1) = pixel_cell_bounds_upm(cell, v2);
+    assert!(bx0.is_finite() && by0.is_finite() && bx1.is_finite() && by1.is_finite());
+
+    let (sx, sy, ex, ey) = match u.int_in_range(0..=3)? {
+        0 => (0_i64, 0_i64, i64::MAX, 0_i64),
+        1 => (i64::MIN, i64::MIN, i64::MAX, i64::MAX),
+        2 => (i64::MAX, i64::MIN, i64::MIN, i64::MAX),
+        _ => (
+            i64::from(u.int_in_range(-50..=50_i32)?),
+            i64::from(u.int_in_range(-50..=50_i32)?),
+            i64::from(u.int_in_range(-50..=50_i32)?),
+            i64::from(u.int_in_range(-50..=50_i32)?),
+        ),
+    };
+    let cells = bresenham_pixel_cells((sx, sy), (ex, ey));
+    assert!(
+        cells.len() <= 16_384,
+        "bresenham_pixel_cells must be strictly bounded against OOM/DoS, got {}",
+        cells.len()
+    );
+
+    // 2. BBox Affine / Rotate / Shear / Slant with arbitrary handle index k (0..=255) & degenerate bounds
+    let bounds = SelectionBounds {
+        min_x: if u.arbitrary()? { 100.0 } else { v1 },
+        min_y: if u.arbitrary()? { 100.0 } else { v2 },
+        max_x: if u.arbitrary()? { 100.0 } else { 400.0 },
+        max_y: if u.arbitrary()? { 100.0 } else { 400.0 },
+        angle_deg: v1,
+        half_x_height: v2,
+    };
+    let k = u.arbitrary::<u8>()?;
+    let aff_scale = compute_bbox_scale_affine(
+        &bounds,
+        k,
+        p_a,
+        p_b,
+        u.arbitrary()?,
+        u.arbitrary()?,
+        u.arbitrary()?,
+    );
+    assert!(
+        aff_scale.as_coeffs().iter().all(|c| c.is_finite()),
+        "compute_bbox_scale_affine returned non-finite affine: {:?}",
+        aff_scale.as_coeffs()
+    );
+    let action = match u.int_in_range(0..=2)? {
+        0 => BBoxAction::Scale(k),
+        1 => BBoxAction::Rotate(k),
+        _ => BBoxAction::Slant(k),
+    };
+    let aff_rot_slant = compute_bbox_rotate_or_slant_affine(
+        &bounds,
+        action,
+        p_a,
+        p_b,
+        u.arbitrary()?,
+        u.arbitrary()?,
+        u.arbitrary()?,
+    );
+    assert!(
+        aff_rot_slant.as_coeffs().iter().all(|c| c.is_finite()),
+        "compute_bbox_rotate_or_slant_affine returned non-finite affine"
+    );
+    let (rdeg, aff_rot) = compute_bbox_rotation_deg_and_affine(
+        FontPoint::new(200.0, 200.0),
+        p_a,
+        p_b,
+        u.arbitrary()?,
+    );
+    assert!(rdeg.is_finite() && aff_rot.as_coeffs().iter().all(|c| c.is_finite()));
+    let aff_shear = compute_bbox_shear_affine(&bounds, k, p_a, p_b);
+    assert!(aff_shear.as_coeffs().iter().all(|c| c.is_finite()));
+    let u_pt = unslant_point(p_a, v1, v2);
+    let s_pt = slant_point(p_a, v1, v2);
+    assert!(
+        u_pt.x.0.is_finite()
+            && u_pt.y.0.is_finite()
+            && s_pt.x.0.is_finite()
+            && s_pt.y.0.is_finite()
+    );
+
+    // 3. Tidy, Correct Path Direction, Align, Smart Handles, Outline Audit, Magic Replace
+    let _ = tidy_up_contours(&mut contours, &mut closed_flags, &[], v1);
+    let _ = correct_path_direction_layer(&mut contours, &closed_flags, 0.0, 700.0);
+    let _ = align_selected_nodes(
+        &mut contours,
+        &closed_flags,
+        &[NodeId(1), NodeId(2)],
+        TransformGridAnchor::Center,
+        v1,
+    );
+    let sh = CanvasSmartHandle {
+        component_id: ComponentId(1),
+        axis_id: "height".into(),
+        axis_name: "Height".into(),
+        min_val: v1,
+        max_val: v2,
+        default_val: 0.5,
+        current_val: v1,
+        anchor_upm: FontPoint::new(100.0, 100.0),
+        direction_unit: (v1, v2),
+        scale_upm_per_unit: v2,
+    };
+    let sh_pos = smart_handle_upm_position(&sh);
+    assert!(sh_pos.x.0.is_finite() && sh_pos.y.0.is_finite());
+    let vp = ViewportTransform::new(1.0, ScreenPoint::new(0.0, 0.0), 1000);
+    let proj_v = project_pointer_onto_smart_handle(&sh, p_a, &vp);
+    assert!(proj_v.is_finite());
+
+    let gcs: Vec<GlyphContour> = contours
+        .into_iter()
+        .enumerate()
+        .map(|(i, ns)| GlyphContour::new(ContourId(i), ns))
+        .collect();
+    let _ = audit_contours_outlines(&gcs, v1);
+    let _ = compute_tangent_extension_snaps_in_contours(&gcs, p_a, v2);
+
+    if let Some(first_gc) = gcs.first() {
+        let harm = harmonize_contour_cubic_segments(
+            first_gc,
+            u.int_in_range(0..=16_usize)?,
+            u.arbitrary()?,
+        );
+        for n in &harm.nodes {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    let mr = evaluate_magic_replace_glyph_contours(
+        &gcs,
+        &[],
+        ReplaceFallback::DownUp,
+        KineticLayerScope::ByLayer,
+        &[],
+        &[],
+        v1,
+    );
+    for (gc, alpha) in mr {
+        assert!(alpha.is_finite());
+        for n in &gc.nodes {
+            assert!(n.point.x.0.is_finite() && n.point.y.0.is_finite());
+        }
+    }
+    Ok(())
+}
+
+fn chamber_11_differential_undo_redo_oracle_and_hostile_svg_fuzz(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::core::{import_kinetic_symbol_svg, import_w3c_icon_svg, SelectionInfoAction};
+
+    // 1. NASA/Google/Sun Bit-Exact Differential Undo/Redo Oracle
+    let mut state = if u.arbitrary()? {
+        GrafiaCanvasState::init_glyph_a()
+    } else {
+        GrafiaCanvasState::init_glyph_o()
+    };
+    state.select_all_nodes();
+    let steps = u.int_in_range(1..=4_usize)?;
+    for _ in 0..steps {
+        let before = state.snapshot();
+        match u.int_in_range(0..=9)? {
+            0 => {
+                let _ = state.scale_by_factor(
+                    f64::from(u.int_in_range(50..=150_i32)?) / 100.0,
+                    f64::from(u.int_in_range(50..=150_i32)?) / 100.0,
+                );
+            }
+            1 => {
+                let _ = state.rotate_by_degrees(f64::from(u.int_in_range(-45..=45_i32)?));
+            }
+            2 => {
+                let _ = state
+                    .slant_by_degrees(f64::from(u.int_in_range(-20..=20_i32)?), u.arbitrary()?);
+            }
+            3 => state.set_lsb(f64::from(u.int_in_range(-50..=150_i32)?)),
+            4 => state.set_rsb(f64::from(u.int_in_range(-50..=150_i32)?)),
+            5 => state.set_advance_width(f64::from(u.int_in_range(100..=1200_i32)?)),
+            6 => {
+                let _ = state.add_local_guide(
+                    FontPoint::new(120.0, 240.0),
+                    f64::from(u.int_in_range(-90..=90_i32)?),
+                );
+            }
+            7 => {
+                if let Some(first_id) = state.contours.first().and_then(|c| c.first()).map(|n| n.id)
+                {
+                    state.set_smart_corner(SmartCornerSpec {
+                        node_id: first_id,
+                        radius_upm: f64::from(u.int_in_range(0..=60_i32)?),
+                    });
+                }
+            }
+            8 => {
+                let _ = state.insert_primitive(
+                    grafia::PrimitiveSubTool::Rectangle,
+                    FontPoint::new(50.0, 50.0),
+                    120.0,
+                    120.0,
+                );
+            }
+            _ => {
+                let _ = state.apply_selection_info_action(
+                    SelectionInfoAction::SetMultiProportional(u.arbitrary()?),
+                );
+            }
+        }
+        assert!(
+            state.validate_invariants().is_ok(),
+            "Differential Undo/Redo oracle invariant breach after mutation: {:?}",
+            state.validate_invariants()
+        );
+        let after = state.snapshot();
+        if after != before {
+            assert!(state.undo(), "Undo must succeed after mutating snapshot");
+            assert_eq!(
+                state.snapshot(),
+                before,
+                "Bit-exact Undo roundtrip mismatch!"
+            );
+            assert!(state.validate_invariants().is_ok());
+            assert!(state.redo(), "Redo must succeed after Undo");
+            assert_eq!(
+                state.snapshot(),
+                after,
+                "Bit-exact Redo roundtrip mismatch!"
+            );
+            assert!(state.validate_invariants().is_ok());
+        }
+    }
+
+    // 2. Structured Hostile W3C & Kinetic SVG Fuzzing (zero panic + finite bounds)
+    let hostile_svgs = [
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 0 0\"><rect x=\"0\" y=\"0\" width=\"100\" height=\"100\"/></svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"NaN Inf -1 0\"><circle cx=\"50\" cy=\"50\" r=\"-10\"/></svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><g transform=\"matrix(NaN 0 0 Infinity 1e300 -1e300)\"><path d=\"M 0 0 L 100 100 Z\"/></g></svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"M 10 10 A 1e30 1e30 0 1 1 500 500 Z\"/></svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><defs><linearGradient id=\"g\"><stop offset=\"NaN\" stop-color=\"#ff0000\"/><stop offset=\"Infinity\" stop-color=\"#00ff00\"/></linearGradient></defs><rect x=\"10\" y=\"10\" width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"M 10 10 C 1e300 -1e300 NaN Infinity 200 200 Z\" stroke-width=\"-50\"/></svg>",
+    ];
+    let svg = hostile_svgs[u.int_in_range(0..=hostile_svgs.len() - 1)?];
+    if let Ok(doc) = import_w3c_icon_svg(svg) {
+        for sub in &doc.sublayers {
+            assert!(sub.opacity.is_finite());
+            for c in &sub.contours {
+                for n in &c.nodes {
+                    assert!(
+                        n.point.x.0.is_finite()
+                            && n.point.y.0.is_finite()
+                            && n.point.x.0.abs() <= 100_000.0
+                            && n.point.y.0.abs() <= 100_000.0,
+                        "Accepted hostile W3C SVG produced out-of-bounds/non-finite node!"
+                    );
+                }
+            }
+        }
+    }
+    let _ = import_kinetic_symbol_svg(svg);
+    Ok(())
+}
+
+fn chamber_12_full_studio_app_persistence_and_gpu_vertex_oracle(
+    u: &mut arbtest::arbitrary::Unstructured<'_>,
+) -> arbtest::arbitrary::Result<()> {
+    use grafia::adapters::{CanvasSurfaceProfile, CanvasViewMode, GrafiaCanvasWidget};
+    use grafia::core::{ScreenPoint, ViewportTransform};
+
+    // 1. Oracle/AWS Full Working Studio App Persistence & Tamper Integrity
+    let mut app = demo_app::GrafiaVectorCanvasDemo::new();
+    let is_icon = u.arbitrary()?;
+    let created_key = app
+        .host
+        .create_new_glyph_or_icon(is_icon, &mut app.state, &mut app.theme);
+    if is_icon {
+        let _ = app
+            .host
+            .add_color_sublayer_from_active_contours(&mut app.state);
+    }
+    let exported_json = app.host.export_project_to_grafia_json(&app.state);
+    assert!(
+        app.host
+            .import_project_from_grafia_json(&exported_json, &mut app.state, &mut app.theme)
+            .is_ok(),
+        "Clean studio .grafia.json export must round-trip import without error"
+    );
+    assert!(app.state.validate_invariants().is_ok());
+
+    // Tamper check on created_key inside JSON payload must ALWAYS be caught by FNV-1a checksum
+    let needle = format!("\"{created_key}\"");
+    if exported_json.contains(&needle) {
+        let tampered = exported_json.replacen(&needle, "\"TAMPERED_KEY\"", 1);
+        assert!(
+            app.host
+                .import_project_from_grafia_json(&tampered, &mut app.state, &mut app.theme)
+                .is_err(),
+            "Tampered .grafia.json must ALWAYS be rejected by FNV-1a checksum!"
+        );
+    }
+    let pack = app.host.export_complete_svg_symbol_pack(&app.state);
+    assert!(!pack.contains("<script") && !pack.contains("onload="));
+
+    // 2. Apple/Meta Dual-Renderer Finite-Vertex GPU Oracle across all 3 themes, 4 view modes & extreme viewports
+    let theme = match u.int_in_range(0..=2)? {
+        0 => GrafiaTheme::sonoma_default(),
+        1 => GrafiaTheme::sonoma_dark(),
+        _ => GrafiaTheme::studio_anthracite(),
+    };
+    let mut state = GrafiaCanvasState::init_glyph_a();
+    state.theme = theme.clone();
+    state.apply_surface_profile(if u.arbitrary()? {
+        CanvasSurfaceProfile::Glyphs4Typography
+    } else {
+        CanvasSurfaceProfile::FullVectorStudio
+    });
+    let zoom = match u.int_in_range(0..=4)? {
+        0 => 0.001_f32,
+        1 => 0.1_f32,
+        2 => 1.0_f32,
+        3 => 50.0_f32,
+        _ => 500.0_f32,
+    };
+    let pan_x = f32::from(u.int_in_range(-5000..=5000_i16)?) * 10.0;
+    let pan_y = f32::from(u.int_in_range(-5000..=5000_i16)?) * 10.0;
+    state.viewport = ViewportTransform::new(zoom, ScreenPoint::new(pan_x, pan_y), 1000);
+    state.view_mode = match u.int_in_range(0..=3)? {
+        0 => CanvasViewMode::EditWireframe,
+        1 => CanvasViewMode::PreviewFilled,
+        2 => CanvasViewMode::ShapeThumbnail,
+        _ => {
+            if state.surface_profile == CanvasSurfaceProfile::FullVectorStudio {
+                CanvasViewMode::LiquidGlass
+            } else {
+                CanvasViewMode::PreviewFilled
+            }
+        }
+    };
+    let ctx = egui::Context::default();
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(640.0, 480.0),
+        )),
+        time: Some(1.0),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(raw, |ui| {
+        let _ = GrafiaCanvasWidget::new(&mut state, &theme)
+            .with_size(egui::vec2(600.0, 440.0))
+            .show(ui);
+    });
+    out.textures_delta.clear();
+    for prim in ctx.tessellate(out.shapes, out.pixels_per_point) {
+        if let egui::epaint::Primitive::Mesh(mesh) = prim.primitive {
+            for v in &mesh.vertices {
+                assert!(
+                    v.pos.x.is_finite() && v.pos.y.is_finite(),
+                    "Apple/Meta GPU oracle: non-finite tessellated vertex emitted: {:?}",
+                    v.pos
+                );
+            }
+        }
+    }
+    let pix = grafia::adapters::rasterize_canvas_subregion(&state, &theme, 96, 72);
+    assert_eq!((pix.width(), pix.height()), (96, 72));
+    assert!(state.validate_invariants().is_ok());
+    Ok(())
+}
+
+#[test]
+fn tc_maturity_019_fase14_industry_tier_extreme_arbtest_gauntlet() {
+    let budget = std::env::var("ARBTEST_BUDGET_MS")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(2500);
+    arbtest::arbtest(|u| {
+        match u.int_in_range(0..=3)? {
+            0 => chamber_9_autotrace_strokes_symmetry_knockout_and_shapebuilder(u)?,
+            1 => chamber_10_knife_bbox_primitives_bresenham_tidy_and_magic_replace(u)?,
+            2 => chamber_11_differential_undo_redo_oracle_and_hostile_svg_fuzz(u)?,
+            _ => chamber_12_full_studio_app_persistence_and_gpu_vertex_oracle(u)?,
+        }
+        Ok(())
+    })
+    .budget_ms(budget);
+}

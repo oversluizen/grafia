@@ -92,8 +92,9 @@ pub use annotations::{
 };
 pub use auto_trace::trace_background_image;
 pub use bbox_rotate_shear_ops::{
-    apply_rigid_or_affine_coupled_transform, compute_bbox_rotation_deg_and_affine,
-    compute_bbox_shear_affine, hit_test_bbox_outer_corner_rotation,
+    apply_rigid_or_affine_coupled_transform, compute_bbox_rotate_or_slant_affine,
+    compute_bbox_rotation_deg_and_affine, compute_bbox_scale_affine, compute_bbox_shear_affine,
+    hit_test_bbox_outer_corner_rotation,
 };
 pub use bezier_ops::{
     align_collinear_opposite, compute_signed_area, snap_vector_45_degrees, Node, NodeId, NodeType,
@@ -326,9 +327,9 @@ pub use tidy_align_connect::{
     find_duplicate_warning_nodes, tidy_up_contours, DuplicateWarningKind,
 };
 pub use transform_ops::{
-    compute_bbox_rotate_or_slant_affine, compute_bbox_scale_affine, compute_layer_bounds,
-    compute_selection_bounds, hit_test_bbox_knobs, hit_test_bbox_knobs_with_extent, slant_point,
-    unslant_point, BBoxAction, SelectionBounds, TransformGridAnchor,
+    compute_layer_bounds, compute_selection_bounds, hit_test_bbox_knobs,
+    hit_test_bbox_knobs_with_extent, slant_point, unslant_point, BBoxAction, SelectionBounds,
+    TransformGridAnchor,
 };
 pub use tunni_and_comb::{
     balance_tunni_in_contour, compute_curvature_combs_for_contours,
