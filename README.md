@@ -4,16 +4,16 @@
 
 [![Crates.io](https://img.shields.io/crates/v/grafia.svg)](https://crates.io/crates/grafia)
 [![Docs.rs](https://docs.rs/grafia/badge.svg)](https://docs.rs/grafia)
+[![Live WASM Demo](https://img.shields.io/badge/demo-live%20WASM-2563eb.svg)](https://oversluizen.github.io/grafia/)
 [![egui 0.37](https://img.shields.io/badge/egui-0.37-blue.svg)](https://github.com/emilk/egui)
 [![forbid(unsafe_code)](https://img.shields.io/badge/unsafe-forbid-success.svg)](https://github.com/oversluizen/grafia)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/oversluizen/grafia)
 
 ![grafia — Interactive 2D Vector & Typography Canvas for egui](https://raw.githubusercontent.com/oversluizen/grafia/main/docs/assets/grafia_hero_banner.png)
 
-> **Try the live interactive desktop showcase in one command:**
-> ```sh
-> cargo run --example vector_canvas_demo
-> ```
+> **Launch the interactive showcase immediately in your browser or on desktop:**
+> - **Live WebAssembly Showcase:** <https://oversluizen.github.io/grafia/>
+> - **Desktop Native Showcase:** `cargo run --example vector_canvas_demo`
 
 ---
 
@@ -125,7 +125,7 @@ flowchart LR
 | **Snapping, Rulers & Reference Frames** | Magnetic `SnapEngine` across metric lines, alignment zones, local/global guides (`GuideThickness::ScreenDp` and zoom-scaling `GuideThickness::FontUnits`), nodes, 2D anchors, background contours, and `CustomReferenceFrame` grids/keyline circles. |
 | **Multi-Glyph Text & Typography** | Horizontal (`LeftToRight`) and vertical CJK (`TopToBottom`) multi-glyph streams (`CanvasTextStream`), double-click slot activation, keyboard spacing (`LSB`/`RSB`/`TSB`/`BSB`) & pair kerning adjustments, 2D `CanvasAnchor`s with `GhostMarkPath` clouds, `CanvasComponent`s with parametric `CanvasSmartHandle`s, PostScript stem/ghost hints, and TrueType visual instructions. |
 | **Color Layers & Bitmap Auto-Trace** | Multi-layer vector paint (`Solid`, `LinearGradient`, `RadialGradient`, `SweepGradient`, `Bitmap`, `ClippingMask`) with Porter-Duff `SrcOver` compositing and on-canvas gradient handles; 7-stage deterministic bitmap & camera auto-trace (`trace_background_image`). |
-| **Performance & Safety Guarantees** | `#![forbid(unsafe_code)]`, `#![forbid(dead_code)]`, zero `.unwrap()` / `.expect()` in production code, monotonic `content_generation()` cache gating for **0% CPU idle frames**, and 1:1 visual parity between `egui::Painter` and headless `tiny_skia::Pixmap`. |
+| **Performance & Safety Guarantees** | `#![forbid(unsafe_code)]`, `#![forbid(dead_code)]`, zero `.unwrap()` / `.expect()` / `panic!` in production code, deterministic `arbtest` non-finite (`NaN`/`±Inf`) & boundary hardening, monotonic `content_generation()` cache gating for **0% CPU idle frames**, proportional 4K live-drag pixmap downscaling (`MAX_INTERACTIVE_DRAG_PIXMAP_DIM`), atomic `CanvasDocumentScene` host roundtrips, and 1:1 visual parity between `egui::Painter` and headless `tiny_skia::Pixmap`. |
 
 ---
 
@@ -171,7 +171,7 @@ cargo clippy --all-targets -- -D warnings
 
 Licensed under either of:
 
-- Apache License, Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>)
-- MIT license (<https://opensource.org/licenses/MIT>)
+- Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([`LICENSE-MIT`](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
 
 at your option.

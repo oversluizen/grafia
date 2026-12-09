@@ -20,10 +20,12 @@ pub const DEMO_SCALE_UP_FACTOR: f64 = 1.1;
 pub const DEMO_SLANT_STEP_DEG: f64 = 12.0;
 pub const DEMO_GUIDE_X_UPM: f64 = 300.0;
 pub const DEMO_GUIDE_Y_UPM: f64 = 250.0;
-pub const APP_TITLE: &str = "Grafia Vector Canvas — Host-Port (Stekkers) Testbank";
+pub const APP_TITLE: &str =
+    "Grafia v0.9.1 — Interactive 2D Cubic Bézier, Spline & Vector Canvas Showcase";
 
 /// Installs a deterministic panic hook writing `grafia_canvas_crash.log` beside the executable.
 pub fn install_crash_logger() {
+    #[cfg(not(target_arch = "wasm32"))]
     std::panic::set_hook(Box::new(|info| {
         if let Ok(exe_path) = std::env::current_exe() {
             let _ = std::fs::write(
@@ -180,6 +182,27 @@ pub const ALL_ACTION_ICONS: [&str; 22] = [
 /// Deterministically initializes `egui` fonts and registers `egui-macview` Cupertino vector icons.
 pub fn configure_demo_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
+    #[cfg(not(target_arch = "wasm32"))]
+    register_local_system_fonts(&mut fonts);
+    setup_symbols_font(&mut fonts);
+    let mut cup_bytes = egui_macview::CUPERTINO_ICONS_FONT_BYTES.to_vec();
+    for range in [5558..5570, 5646..5658, 5732..5744, 5818..5830, 8444..8446] {
+        cup_bytes[range].fill(0);
+    }
+    fonts.font_data.insert(
+        egui_macview::CUPERTINO_ICONS_FONT_NAME.to_owned(),
+        std::sync::Arc::new(egui::FontData::from_owned(cup_bytes)),
+    );
+    for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        let list = fonts.families.entry(fam).or_default();
+        list.retain(|f| f != egui_macview::CUPERTINO_ICONS_FONT_NAME);
+        list.insert(0, egui_macview::CUPERTINO_ICONS_FONT_NAME.to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn register_local_system_fonts(fonts: &mut egui::FontDefinitions) {
     let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_default();
     let udir = std::path::Path::new(&local_app_data).join("Microsoft\\Windows\\Fonts");
     let sdir = std::path::Path::new("C:\\Windows\\Fonts");
@@ -218,19 +241,52 @@ pub fn configure_demo_fonts(ctx: &egui::Context) {
                 .insert(0, name.to_owned());
         }
     }
-    setup_symbols_font(&mut fonts);
-    let mut cup_bytes = egui_macview::CUPERTINO_ICONS_FONT_BYTES.to_vec();
-    for range in [5558..5570, 5646..5658, 5732..5744, 5818..5830, 8444..8446] {
-        cup_bytes[range].fill(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_ICON_FONT_SIZE_PT: f32 = 14.0;
+
+    #[test]
+    fn test_configure_demo_fonts_registers_cupertino_icons_and_shapes_all_symbols() {
+        assert_eq!(
+            ORIGIN_ANCHOR_GRID_ROWS.map(|row| row.map(|r| r.0)),
+            [[6, 7, 8], [3, 4, 5], [0, 1, 2]]
+        );
+        let ctx = egui::Context::default();
+        configure_demo_fonts(&ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let defs = ui.ctx().fonts_mut(|f| f.definitions().clone());
+            assert_eq!(
+                defs.families[&egui::FontFamily::Proportional][0].as_str(),
+                egui_macview::CUPERTINO_ICONS_FONT_NAME
+            );
+            assert_eq!(METRICS_ORIGIN_SPECS.map(|s| s.1), ["Base", "xH/2", "Cap"]);
+            let font_id = egui::FontId::proportional(TEST_ICON_FONT_SIZE_PT);
+            let tofu_uv = ui
+                .painter()
+                .layout_no_wrap("\u{fffe}".to_owned(), font_id.clone(), egui::Color32::WHITE)
+                .rows[0]
+                .glyphs[0]
+                .uv_rect;
+            let all_icons = TOOL_ICON_SPECS
+                .iter()
+                .map(|s| s.1)
+                .chain(ORIGIN_ANCHOR_GRID_ROWS.iter().flatten().map(|r| r.1))
+                .chain(egui_macview::MacSymbol::ALL.iter().map(|s| s.as_str()))
+                .chain(ALL_ACTION_ICONS);
+            for icon in all_icons {
+                let galley = ui.painter().layout_no_wrap(
+                    icon.to_owned(),
+                    font_id.clone(),
+                    egui::Color32::WHITE,
+                );
+                assert!(galley.size().x > 0.0 && galley.size().y > 0.0);
+                assert_ne!(galley.rows[0].glyphs[0].uv_rect, tofu_uv);
+            }
+        });
+        out.textures_delta.clear();
     }
-    fonts.font_data.insert(
-        egui_macview::CUPERTINO_ICONS_FONT_NAME.to_owned(),
-        std::sync::Arc::new(egui::FontData::from_owned(cup_bytes)),
-    );
-    for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        let list = fonts.families.entry(fam).or_default();
-        list.retain(|f| f != egui_macview::CUPERTINO_ICONS_FONT_NAME);
-        list.insert(0, egui_macview::CUPERTINO_ICONS_FONT_NAME.to_owned());
-    }
-    ctx.set_fonts(fonts);
 }

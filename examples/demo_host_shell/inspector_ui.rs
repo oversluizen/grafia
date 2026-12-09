@@ -32,9 +32,12 @@ impl MockFontHost {
         theme: &mut GrafiaTheme,
     ) {
         ui.horizontal_wrapped(|ui| {
-            ui.strong("Stekker Presets:");
+            ui.strong("Showcase Presets:");
             for (preset, label) in DemoPreset::ALL {
-                if ui.button(label).clicked() {
+                if ui
+                    .add(egui::Button::new(label).wrap_mode(egui::TextWrapMode::Extend))
+                    .clicked()
+                {
                     self.apply_preset(preset, state, theme);
                 }
             }
@@ -42,7 +45,7 @@ impl MockFontHost {
     }
 
     pub fn render_host_inspector(&mut self, ui: &mut Ui, state: &mut GrafiaCanvasState) {
-        ui.strong("Host-Port Stekker Inspector");
+        ui.strong("Hexagonal Host-Port Inspector");
         ui.add(Separator::default().horizontal());
         Self::render_selection_info_summary(ui, state);
         ui.horizontal(|ui| {

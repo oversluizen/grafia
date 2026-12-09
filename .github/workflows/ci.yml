@@ -1,0 +1,70 @@
+name: CI Release Gate (Rustfmt, Clippy, Docs, Audit & Cross-OS Tests)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint-docs-audit-and-wasm:
+    name: Format, Clippy, Docs, Supply-Chain Audit & WASM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (fmt, clippy, wasm32)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check rustfmt
+        run: cargo fmt -- --check
+
+      - name: Run Clippy (--all-targets -D warnings)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build Documentation (RUSTDOCFLAGS="-D warnings")
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --no-deps --all-features
+
+      - name: Run Architecture Guard
+        run: cargo test --test architecture_guard_tests
+
+      - name: Supply-Chain Security Audit (cargo-audit & cargo-deny)
+        run: |
+          cargo install --locked cargo-audit cargo-deny
+          cargo audit
+          cargo deny check
+
+      - name: Verify WASM32 Library & Showcase Demo Build
+        run: |
+          cargo build --release --target wasm32-unknown-unknown --lib
+          cargo build --release --target wasm32-unknown-unknown --example vector_canvas_demo
+
+  cross-os-release-tests:
+    name: Release Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run full release test suite
+        run: cargo test --release --all-targets

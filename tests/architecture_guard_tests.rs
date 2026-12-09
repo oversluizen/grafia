@@ -883,10 +883,6 @@ fn contains_hex_offset_4plus(line: &str) -> bool {
 fn tc_arch_008_clean_room_source_and_tests_guard() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let ws_root = resolve_workspace_root(manifest_dir);
-    let is_patrix_repo = ws_root
-        .file_name()
-        .and_then(|s| s.to_str())
-        .is_some_and(|n| n.eq_ignore_ascii_case("patrix"));
 
     let mut files = Vec::new();
     collect_workspace_src_files(manifest_dir, &mut files);
@@ -913,7 +909,7 @@ fn tc_arch_008_clean_room_source_and_tests_guard() {
         "src/, examples/, tests/, and root .md must contain files"
     );
 
-    let mut forbidden_terms: Vec<&str> = vec![
+    let forbidden_terms: Vec<&str> = vec![
         concat!("Gly", "phs 4"),
         concat!("Gly", "phs 3"),
         concat!("Gly", "phs.app"),
@@ -952,10 +948,8 @@ fn tc_arch_008_clean_room_source_and_tests_guard() {
         concat!("gli", "fo"),
         concat!("Gli", "fo"),
         concat!("GLI", "FO"),
+        concat!("Pat", "rix"),
     ];
-    if !is_patrix_repo {
-        forbidden_terms.push(concat!("Pat", "rix"));
-    }
 
     let mut violations = Vec::new();
     for file_path in &files {
@@ -1208,12 +1202,9 @@ fn tc_arch_011_no_linter_evasion_math_or_token_dumping() {
         let content = fs::read_to_string(file_path).unwrap_or_default();
         let stripped = strip_comments_and_strings(&content);
 
-        if rel_norm.starts_with("src/core/")
-            || rel_norm.starts_with("src/snapping/")
-            || rel_norm.contains("patrix-core/src/")
-        {
+        if rel_norm.starts_with("src/core/") || rel_norm.starts_with("src/snapping/") {
             for (idx, line) in stripped.lines().enumerate() {
-                if line.contains("crate::tokens") || line.contains("patrix_gui::") {
+                if line.contains("crate::tokens") {
                     violations.push(format!(
                         "  - {rel}:{}: upward layer dependency `core -> tokens/gui` (move math constants to `math_consts.rs` and domain types to `core`)",
                         idx + 1
@@ -1349,7 +1340,6 @@ fn tc_arch_013_no_unbounded_per_frame_allocations_or_gpu_uploads_in_paint() {
         let stripped = strip_comments_and_strings(&content);
 
         if (rel_norm.starts_with("src/render/")
-            || rel_norm.contains("patrix-render/src/")
             || rel_norm.contains("painter")
             || rel_norm.contains("desktop_shell"))
             && !rel_norm.contains("cache")
@@ -1585,12 +1575,11 @@ fn tc_arch_015_std_arch_complete_guardrails_and_nasa_power_of_ten() {
         let content = fs::read_to_string(file_path).unwrap_or_default();
         let stripped = strip_comments_and_strings(&content);
 
-        if rel.starts_with("src/core/") || rel.contains("patrix-core/src/") {
+        if rel.starts_with("src/core/") {
             core_debug_assert_count += stripped.matches("debug_assert!").count();
         }
 
         let is_render = rel.starts_with("src/render/")
-            || rel.contains("patrix-render/src/")
             || rel.ends_with("painter_pass.rs")
             || rel.ends_with("egui_adapter.rs");
 

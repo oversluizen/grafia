@@ -46,8 +46,8 @@ flowchart TD
         subgraph Overlay_Subsystem ["Multi-Pass Render Pipeline (5 Passes)"]
             P1["Pass 1: Background (Metrics, Grid, Guides, Zones)"]
             P2["Pass 2: Context Fills & Companion Master Wireframes"]
-            P3["Pass 3: Active Geometry (Bezier Curves & Nodes)"]
-            P4["Pass 4: Analytical Overlays (Curvature Heatmap, Stem Gauge, Audit)"]
+            P3["Pass 3: Active Geometry (Cubic Beziers, Hobby/Euler Splines & Nodes)"]
+            P4["Pass 4: Analytical Overlays (Anchors, Smart Handles, Hinting, HOI & Annotations)"]
             P5["Pass 5: Canvas Indicators (Marquee, Snapping Lines, Vector Cursors)"]
             SelectionAPI["Headless SelectionInfo & Host Bridge API<br/>(load_glyph / export_glyph / GrafiaCanvasResponse)"]
         end
@@ -105,5 +105,6 @@ The formal normative specifications live in:
 - [`SPEC-006-V0.5-TEXT-STREAM-AND-KERNING.md`](./SPEC-006-V0.5-TEXT-STREAM-AND-KERNING.md)
 - [`SPEC-007-V0.6-PREVIEW-BLUR-AND-SELECTION-INFO.md`](./SPEC-007-V0.6-PREVIEW-BLUR-AND-SELECTION-INFO.md)
 - [`SPEC-008-V0.7-BACKGROUND-ANCHORS-COMPONENTS-STROKE.md`](./SPEC-008-V0.7-BACKGROUND-ANCHORS-COMPONENTS-STROKE.md)
-- [`SPEC-009-V0.8-CURVE-HARMONIZATION-TUNNI-AND-OUTLINE-AUDIT.md`](./SPEC-009-V0.8-CURVE-HARMONIZATION-TUNNI-AND-OUTLINE-AUDIT.md)
-- [`SPEC-010-V0.9-SMART-CORNERS-CALLIGRAPHIC-BRUSH-AND-STEM-GAUGE.md`](./SPEC-010-V0.9-SMART-CORNERS-CALLIGRAPHIC-BRUSH-AND-STEM-GAUGE.md)
+- [`SPEC-009-V0.8-HOBBY-SPLINES-BBOX-ROTATION-SMART-HANDLES-AND-AUTO-TRACE.md`](./SPEC-009-V0.8-HOBBY-SPLINES-BBOX-ROTATION-SMART-HANDLES-AND-AUTO-TRACE.md)
+- [`SPEC-010-V0.9-COLOR-LAYERS-VERTICAL-STREAM-REFERENCE-FRAMES-AND-HINTING.md`](./SPEC-010-V0.9-COLOR-LAYERS-VERTICAL-STREAM-REFERENCE-FRAMES-AND-HINTING.md)
+- [`SPEC-014-SENIOR-ARCHITECTURAL-MATURITY.md`](./SPEC-014-SENIOR-ARCHITECTURAL-MATURITY.md)

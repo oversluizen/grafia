@@ -1,16 +1,17 @@
 [package]
 name = "grafia"
-version = "0.9.0"
+version = "0.9.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 authors = ["Jaco Oversluizen", "grafia contributors"]
 description = "Interactive 2D cubic Bezier, spline, glyph, and vector canvas widget for egui with boolean path ops, text stream kerning, and auto-trace."
 repository = "https://github.com/oversluizen/grafia"
+homepage = "https://oversluizen.github.io/grafia/"
 documentation = "https://docs.rs/grafia"
 readme = "README.md"
 keywords = ["egui", "bezier", "glyph", "font-editor", "vector-canvas"]
 categories = ["gui", "graphics", "rendering::data-formats", "mathematics"]
-exclude = ["SPEC-*.md", "docs/assets/**", "tests/**"]
+exclude = ["SPEC-*.md", "docs/assets/**", "tests/**", "dist/**", "index.html", ".github/**", "deny.toml", "scripts/**"]
 autotests = false
 autoexamples = false
 
@@ -28,13 +29,22 @@ tiny-skia = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "gif"] }
 
 [dev-dependencies]
+egui-macview = "0.6.11"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 approx = "0.5"
 arbtest = "0.3"
 rstest = "0.24"
 image = "0.25"
 proptest = "1.6"
 eframe = { version = "0.37.0", features = ["glow", "wgpu"] }
-egui-macview = "0.6.11"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+getrandom = { version = "0.2", features = ["js"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Document", "Element", "HtmlCanvasElement", "Window"] }
 
 [[test]]
 name = "architecture_guard_tests"
@@ -147,6 +157,10 @@ path = "tests/v090_complete_tests.rs"
 [[test]]
 name = "v091_senior_maturity_tests"
 path = "tests/v091_senior_maturity_tests.rs"
+
+[[test]]
+name = "v091_hardening_arbtest_tests"
+path = "tests/v091_hardening_arbtest_tests.rs"
 
 [[test]]
 name = "reference_oracle_differential_tests"

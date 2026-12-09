@@ -1,0 +1,47 @@
+# Supply-Chain Security & License Policy for `grafia` (`SPEC-014` §4)
+# Enforced via `cargo deny check` locally and in GitHub Actions CI.
+
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+version = 2
+yanked = "warn"
+ignore = [
+    # Transitive unmaintained-only notices from upstream eframe/egui/wgpu/zbus (zero CVEs):
+    "RUSTSEC-2024-0436", # paste (unmaintained, used by wgpu/egui)
+    "RUSTSEC-2026-0192", # ttf-parser (unmaintained, used by ab_glyph/egui)
+    "RUSTSEC-2026-0370", # zvariant (unmaintained, Linux accessibility dev-dep via eframe)
+    "RUSTSEC-2026-0371", # zbus_names (unmaintained, Linux accessibility dev-dep via eframe)
+    "RUSTSEC-2026-0372", # zvariant_derive (unmaintained, Linux accessibility dev-dep via eframe)
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "NCSA",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

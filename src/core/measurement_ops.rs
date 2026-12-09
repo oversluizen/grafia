@@ -172,10 +172,15 @@ pub fn compute_measurement_ray_intersections(
 pub fn compute_measurement_typographic_angle_deg(start: FontPoint, end: FontPoint) -> f64 {
     let dx = end.x.0 - start.x.0;
     let dy = end.y.0 - start.y.0;
-    if dx.hypot(dy) <= KNIFE_PARAM_DEDUP_EPS {
+    if !dx.is_finite() || !dy.is_finite() || dx.hypot(dy) <= KNIFE_PARAM_DEDUP_EPS {
         return 0.0;
     }
     let math_deg = dy.atan2(dx).to_degrees();
     let shifted_rad = (math_deg - GUIDE_PERPENDICULAR_DEG).to_radians();
-    shifted_rad.sin().asin().to_degrees()
+    let deg = shifted_rad.sin().asin().to_degrees();
+    if deg.is_finite() {
+        deg
+    } else {
+        0.0
+    }
 }

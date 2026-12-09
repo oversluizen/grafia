@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="Interactive 2D Cubic Bézier, Spline, Vector &amp; Typography Canvas Widget for egui — Live WebAssembly Showcase" />
+  <meta name="theme-color" content="#1a1b1e" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Cpath d='M32 14L48 50H40L36.5 41H27.5L24 50H16L32 14ZM30 34H34L32 27L30 34Z' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none';" />
+  <title>grafia v0.9.1 — Interactive 2D Vector &amp; Typography Canvas for egui</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #1a1b1e;
+      color: #e5e7eb;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    #grafia_canvas {
+      display: block;
+      position: absolute;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      overflow: hidden;
+      outline: none;
+      touch-action: none;
+    }
+    #loading_overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(26, 27, 30, 0.94);
+      z-index: 10;
+      gap: 14px;
+      pointer-events: none;
+      transition: opacity 0.2s ease-out;
+    }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid rgba(255, 255, 255, 0.18);
+      border-top-color: #3b82f6;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    #error_banner {
+      display: none;
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 680px;
+      width: calc(100vw - 32px);
+      background: #7f1d1d;
+      color: #fecaca;
+      border: 1px solid #ef4444;
+      border-radius: 8px;
+      padding: 14px 18px;
+      z-index: 20;
+      font-size: 14px;
+      line-height: 1.45;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
+    }
+    #showcase_dock {
+      position: fixed;
+      bottom: 8px;
+      right: 8px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(31, 35, 42, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 8px;
+      padding: 4px 8px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-size: 12px;
+    }
+    #showcase_dock a, #showcase_dock button {
+      color: #e5e7eb;
+      text-decoration: none;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #showcase_dock a:hover, #showcase_dock button:hover {
+      background: rgba(59, 130, 246, 0.28);
+      border-color: rgba(96, 165, 250, 0.6);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="grafia_canvas"></canvas>
+  <nav id="showcase_dock" aria-label="grafia links">
+    <a href="https://crates.io/crates/grafia" target="_blank" rel="noopener">crates.io v0.9.1</a>
+    <a href="https://docs.rs/grafia" target="_blank" rel="noopener">docs.rs</a>
+    <a href="https://github.com/oversluizen/grafia" target="_blank" rel="noopener">GitHub</a>
+    <button id="fs_toggle_btn" type="button" title="Toggle Fullscreen">⛶ Full</button>
+  </nav>
+  <div id="loading_overlay">
+    <div class="spinner"></div>
+    <div>Loading <strong>grafia v0.9.1</strong> Interactive Vector Canvas (WebAssembly)…</div>
+  </div>
+  <div id="error_banner"></div>
+  <script type="module">
+    import init from './vector_canvas_demo.js?v=0.9.1';
+
+    const hasTouchEvents = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    window.addEventListener('pointerdown', (ev) => {
+      if (hasTouchEvents && ev.pointerType === 'touch') {
+        ev.stopImmediatePropagation();
+      }
+    }, { capture: true });
+    window.addEventListener('pointerup', (ev) => {
+      if (hasTouchEvents && ev.pointerType === 'touch') {
+        ev.stopImmediatePropagation();
+      }
+    }, { capture: true });
+    window.addEventListener('pointermove', (ev) => {
+      if (ev.pointerType === 'pen') {
+        document.dispatchEvent(new MouseEvent('mousemove', {
+          clientX: ev.clientX,
+          clientY: ev.clientY,
+          screenX: ev.screenX,
+          screenY: ev.screenY,
+          button: ev.button,
+          buttons: ev.buttons,
+          ctrlKey: ev.ctrlKey,
+          shiftKey: ev.shiftKey,
+          altKey: ev.altKey,
+          metaKey: ev.metaKey,
+          bubbles: true,
+          cancelable: true,
+        }));
+      }
+    }, { passive: true });
+
+    const loadingEl = document.getElementById('loading_overlay');
+    const errorEl = document.getElementById('error_banner');
+    const fsBtn = document.getElementById('fs_toggle_btn');
+    if (fsBtn) {
+      fsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const doc = document;
+        const el = doc.documentElement;
+        if (doc.fullscreenElement) {
+          doc.exitFullscreen();
+        } else if (el.requestFullscreen) {
+          el.requestFullscreen();
+        }
+      });
+    }
+
+    let lastRustPanicMsg = null;
+    const origConsoleError = console.error.bind(console);
+    console.error = (...args) => {
+      origConsoleError(...args);
+      const joined = args.map((a) => String(a)).join(' ');
+      if (joined.includes('panicked at')) {
+        lastRustPanicMsg = joined.split('\n')[0];
+      }
+    };
+
+    function showError(msg) {
+      if (loadingEl) loadingEl.style.display = 'none';
+      if (errorEl) {
+        errorEl.style.display = 'block';
+        const detail = lastRustPanicMsg ? `${msg} (${lastRustPanicMsg})` : msg;
+        errorEl.textContent = 'grafia WASM initialization error: ' + detail;
+      }
+    }
+
+    window.addEventListener('error', (ev) => {
+      if (ev && ev.message) showError(ev.message);
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+      if (ev && ev.reason) showError(String(ev.reason));
+    });
+
+    const probeCanvas = document.createElement('canvas');
+    const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+    if (!gl) {
+      showError('WebGL2 / WebGL is not available in this browser.');
+    } else {
+      init({ module_or_path: './vector_canvas_demo_bg.wasm?v=0.9.1' })
+        .then(() => {
+          if (loadingEl) {
+            loadingEl.style.opacity = '0';
+            setTimeout(() => { loadingEl.style.display = 'none'; }, 220);
+          }
+        })
+        .catch((err) => {
+          if (!String(err).includes('Using exceptions for control flow')) {
+            showError(String(err));
+          }
+        });
+    }
+  </script>
+</body>
+</html>

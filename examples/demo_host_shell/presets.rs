@@ -41,7 +41,7 @@ impl DemoPreset {
         ),
         (Self::FitCurveStep, "[v0.7 Fit Curve (57%..92%)]"),
         (Self::LiveStrokeAndExpand, "[v0.7 Live Stroke + Expand]"),
-        (Self::MasterCompat, "[v0.7 Master Compat (Ctrl+Opt+Cmd+N)]"),
+        (Self::MasterCompat, "[v0.7 Master Compat]"),
         (
             Self::HobbyAndSmartHandles,
             "[v0.8 Hobby Splines + SmartHandle]",

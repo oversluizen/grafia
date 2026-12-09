@@ -279,6 +279,9 @@ pub fn fit_freehand_contour_nodes(
 /// Snaps a font coordinate to integer pixel cell indices `(col, row)` (`PixelTool` at `spec_ref`).
 #[must_use]
 pub fn snap_to_pixel_cell(pt: FontPoint, step: f64) -> (i64, i64) {
+    if !pt.x.0.is_finite() || !pt.y.0.is_finite() || !step.is_finite() {
+        return (0, 0);
+    }
     let s = step.max(1.0);
     ((pt.x.0 / s).floor() as i64, (pt.y.0 / s).floor() as i64)
 }
@@ -286,9 +289,17 @@ pub fn snap_to_pixel_cell(pt: FontPoint, step: f64) -> (i64, i64) {
 /// Returns `(min_x, min_y, max_x, max_y)` in UPM for a pixel cell `(col, row)`.
 #[must_use]
 pub fn pixel_cell_bounds_upm(cell: (i64, i64), step: f64) -> (f64, f64, f64, f64) {
+    if !step.is_finite() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
     let x0 = cell.0 as f64 * step;
     let y0 = cell.1 as f64 * step;
-    (x0, y0, x0 + step, y0 + step)
+    let (x1, y1) = (x0 + step, y0 + step);
+    if x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite() {
+        (x0, y0, x1, y1)
+    } else {
+        (0.0, 0.0, 0.0, 0.0)
+    }
 }
 
 /// Checks if an axis-aligned `step × step` pixel contour already exists at `cell`.
@@ -335,18 +346,18 @@ pub fn find_pixel_cell_contour_index(
 /// Computes a 2D Bresenham line of pixel cells between `start` and `end` (`Shift` click in `PixelTool`).
 #[must_use]
 pub fn bresenham_pixel_cells(start: (i64, i64), end: (i64, i64)) -> Vec<(i64, i64)> {
-    let mut cells = Vec::new();
-    let mut x0 = start.0;
-    let mut y0 = start.1;
-    let x1 = end.0;
-    let y1 = end.1;
+    let max_steps = crate::core::math_consts::MAX_BRESENHAM_PIXEL_CELLS;
+    let (mut x0, mut y0) = (i128::from(start.0), i128::from(start.1));
+    let (x1, y1) = (i128::from(end.0), i128::from(end.1));
     let dx = (x1 - x0).abs();
-    let sx = if x0 < x1 { 1 } else { -1 };
+    let sx: i128 = if x0 < x1 { 1 } else { -1 };
     let dy = -(y1 - y0).abs();
-    let sy = if y0 < y1 { 1 } else { -1 };
+    let sy: i128 = if y0 < y1 { 1 } else { -1 };
     let mut err = dx + dy;
-    loop {
-        cells.push((x0, y0));
+    let cap = (dx.max(-dy) + 1).min(max_steps as i128) as usize;
+    let mut cells = Vec::with_capacity(cap);
+    for _ in 0..max_steps {
+        cells.push((x0 as i64, y0 as i64));
         if x0 == x1 && y0 == y1 {
             break;
         }

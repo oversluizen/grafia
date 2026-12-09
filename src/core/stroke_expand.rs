@@ -42,7 +42,11 @@ pub fn expand_single_contour_stroke(
     next_cid: &mut usize,
     next_nid: &mut u64,
 ) -> Vec<GlyphContour> {
-    if style.width <= 0.0 || style.height <= 0.0 {
+    if !style.width.is_finite()
+        || !style.height.is_finite()
+        || style.width <= 0.0
+        || style.height <= 0.0
+    {
         return Vec::new();
     }
     let segments = extract_segments(&contour.nodes, contour.closed);

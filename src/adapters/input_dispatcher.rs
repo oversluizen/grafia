@@ -80,7 +80,7 @@ impl<'a> InputDispatcher<'a> {
             return handled;
         }
         match event {
-            Event::Zoom(factor) => {
+            Event::Zoom(factor) if factor.is_finite() && *factor > 0.0 => {
                 let cursor_scr = self.state.last_pointer_screen_pos.unwrap_or_else(|| {
                     ScreenPoint::new(self.canvas_rect.center().x, self.canvas_rect.center().y)
                 });
@@ -89,21 +89,25 @@ impl<'a> InputDispatcher<'a> {
             }
             Event::MouseWheel {
                 delta, modifiers, ..
-            } => self.state.handle_mouse_wheel_with_prefs(
-                *delta,
-                *modifiers,
-                frame_mods.command,
-                frame_mods.control,
-                frame_mods.option,
-                self.canvas_rect,
-            ),
+            } if delta.x.is_finite() && delta.y.is_finite() => {
+                self.state.handle_mouse_wheel_with_prefs(
+                    *delta,
+                    *modifiers,
+                    frame_mods.command,
+                    frame_mods.control,
+                    frame_mods.option,
+                    self.canvas_rect,
+                )
+            }
             Event::PointerButton {
                 pos,
                 button: PointerButton::Primary,
                 pressed: true,
                 modifiers,
-            } => self.handle_primary_pointer_press(*pos, *modifiers, frame_mods, time),
-            Event::PointerMoved(pos) => {
+            } if pos.x.is_finite() && pos.y.is_finite() => {
+                self.handle_primary_pointer_press(*pos, *modifiers, frame_mods, time)
+            }
+            Event::PointerMoved(pos) if pos.x.is_finite() && pos.y.is_finite() => {
                 let scr_pt = self.state.map_pointer_pos_with_touch_offset(*pos);
                 self.state.last_pointer_screen_pos = Some(scr_pt);
                 self.state.cursor_screen_pos = Some(scr_pt);
@@ -125,7 +129,7 @@ impl<'a> InputDispatcher<'a> {
                 button: PointerButton::Primary,
                 pressed: false,
                 modifiers,
-            } => {
+            } if pos.x.is_finite() && pos.y.is_finite() => {
                 let scr_pt = self.state.map_pointer_pos_with_touch_offset(*pos);
                 self.state.last_pointer_screen_pos = Some(scr_pt);
                 let font_pt = self.state.active_slot_viewport().to_font(scr_pt);

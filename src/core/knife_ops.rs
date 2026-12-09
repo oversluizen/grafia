@@ -13,18 +13,31 @@ use crate::core::{
 };
 use kurbo::ParamCurve;
 
+#[inline]
+fn sanitize_pt(p: FontPoint) -> FontPoint {
+    FontPoint::new(
+        if p.x.0.is_finite() { p.x.0 } else { 0.0 },
+        if p.y.0.is_finite() { p.y.0 } else { 0.0 },
+    )
+}
+
 /// Applies the `Shift` axis constraint (SPEC-005).
 #[must_use]
 pub fn constrain_knife_endpoint(start: FontPoint, raw: FontPoint, shift: bool) -> FontPoint {
+    let s = sanitize_pt(start);
+    let r = sanitize_pt(raw);
     if !shift {
-        return raw;
+        return r;
     }
-    let dx = (raw.x.0 - start.x.0).abs();
-    let dy = (raw.y.0 - start.y.0).abs();
+    let dx = (r.x.0 - s.x.0).abs();
+    let dy = (r.y.0 - s.y.0).abs();
+    if !dx.is_finite() || !dy.is_finite() {
+        return s;
+    }
     if dx > dy {
-        FontPoint::new(raw.x.0, start.y.0)
+        FontPoint::new(r.x.0, s.y.0)
     } else {
-        FontPoint::new(start.x.0, raw.y.0)
+        FontPoint::new(s.x.0, r.y.0)
     }
 }
 
@@ -41,7 +54,7 @@ pub fn intersect_finite_segments(
     let s_x = b1.x.0 - b0.x.0;
     let s_y = b1.y.0 - b0.y.0;
     let det = r_x * s_y - r_y * s_x;
-    if det.abs() <= SNAP_LINE_INTERSECT_DET_EPS {
+    if !det.is_finite() || det.abs() <= SNAP_LINE_INTERSECT_DET_EPS {
         return None;
     }
     let qp_x = b0.x.0 - a0.x.0;
@@ -49,14 +62,12 @@ pub fn intersect_finite_segments(
     let u = (qp_x * s_y - qp_y * s_x) / det;
     let v = (qp_x * r_y - qp_y * r_x) / det;
     let range = -KNIFE_PARAM_DEDUP_EPS..=(1.0 + KNIFE_PARAM_DEDUP_EPS);
-    if range.contains(&u) && range.contains(&v) {
+    if u.is_finite() && v.is_finite() && range.contains(&u) && range.contains(&v) {
         let u_clamped = u.clamp(0.0, 1.0);
         let v_clamped = v.clamp(0.0, 1.0);
-        Some((
-            u_clamped,
-            v_clamped,
-            FontPoint::new(a0.x.0 + u_clamped * r_x, a0.y.0 + u_clamped * r_y),
-        ))
+        let px = a0.x.0 + u_clamped * r_x;
+        let py = a0.y.0 + u_clamped * r_y;
+        (px.is_finite() && py.is_finite()).then_some((u_clamped, v_clamped, FontPoint::new(px, py)))
     } else {
         None
     }

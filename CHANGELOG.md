@@ -2,6 +2,25 @@
 
 All notable changes to `grafia` are documented in this file in accordance with [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning (`SemVer 2.0.0`).
 
+## [0.9.1] - 2026-12-09
+
+### Added
+- **Atomic Host Document Scene API & Cohesive Sub-State Decomposition (`SPEC-014` §2.1–§2.4)**:
+  - Cohesive [`CanvasDocumentScene`] aggregate (`CanvasGuideSet`, `CanvasLayerAttachments`, `CanvasHintingAndHoiScene`) with `GrafiaCanvasState::load_document_scene` and `export_document_scene` bit-exact host roundtrips.
+  - Typed transient sub-state containers (`PenInteractionTransients`, `DragSessionTransients`, `TextInteractionTransients`) and undo sub-snapshots (`SnapshotLayerAttachments`, `SnapshotHintingAndHoiState`).
+  - Proportional 4K live-drag color-sublayer pixmap downscaling (`MAX_INTERACTIVE_DRAG_PIXMAP_DIM = 512`, `is_interactive_drag_active`, `effective_color_layer_pixmap_dimensions`) restoring full native viewport resolution immediately upon pointer release.
+  - Runtime theme sub-tokens (`RulerThemeTokens`, `TextStreamThemeTokens`) and configurable hit-test / hinting tolerances on `GrafiaPreferences`.
+- **Dual-Target Desktop & Live WebAssembly Showcase (`SPEC-014` §4)**:
+  - `examples/vector_canvas_demo.rs` now compiles and runs both natively on Desktop (`cargo run --example vector_canvas_demo`) and in the browser via WebAssembly (`wasm32-unknown-unknown`, live at <https://oversluizen.github.io/grafia/>) with automatic initial glyph viewport centering and headless Chrome E2E verification.
+- **Packaging, Supply-Chain Policy & License Files**:
+  - Added canonical `LICENSE-MIT` and `LICENSE-APACHE` files, `deny.toml` (`cargo deny`), and cross-OS GitHub Actions CI (`.github/workflows/ci.yml`).
+
+### Fixed & Hardened
+- **Zero-Panic Non-Finite (`NaN` / `±Inf`) & Overflow Boundary Hardening (`SPEC-014` §4 / `TC-MATURITY-008`)**:
+  - Hardened `ViewportTransform` projections (`to_screen`, `to_font`, `zoom_at_cursor`, `with_origin_x_upm`), `Node::new`, `snap_vector_45_degrees`, `GradientStop::new`, `apply_gradient_spread`, `sample_gradient_stops`, `evaluate_color_layer_paint_at_upm`, `apply_gradient_handle_drag`, `PostScriptHint` / `grid_fit_coord_upm` / `grid_fit_contour_nodes`, `snap_to_pixel_cell`, `pixel_cell_bounds_upm`, bounded 128-bit `bresenham_pixel_cells`, `constrain_knife_endpoint`, `intersect_finite_segments`, `compute_measurement_typographic_angle_deg`, `smart_handles`, `expand_single_contour_stroke`, and `InputDispatcher` against non-finite and extreme-magnitude inputs.
+- **Supply-Chain Security**:
+  - Updated transitive dependencies in `Cargo.lock` (`serde_json >= 1.0.157`, `serde >= 1.0.230`, `pin-project-lite >= 0.2.19`, `url >= 2.5.9`) achieving `0` CVEs in `cargo audit`.
+
 ## [0.9.0] - 2026-11-14
 
 ### Added

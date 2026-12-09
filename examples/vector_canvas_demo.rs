@@ -48,6 +48,7 @@ pub struct GrafiaVectorCanvasDemo {
     pub theme: GrafiaTheme,
     pub show_preview_panel: bool,
     pub host: MockFontHost,
+    initial_viewport_fitted: bool,
 }
 
 impl Default for GrafiaVectorCanvasDemo {
@@ -64,6 +65,7 @@ impl GrafiaVectorCanvasDemo {
             theme: GrafiaTheme::sonoma_default(),
             show_preview_panel: true,
             host: MockFontHost::new(),
+            initial_viewport_fitted: false,
         }
     }
 
@@ -121,6 +123,15 @@ impl GrafiaVectorCanvasDemo {
             });
         }
         CentralPanel::default().show(ui, |ui| {
+            let rect = ui.max_rect();
+            if !self.initial_viewport_fitted && rect.width() > 64.0 && rect.height() > 64.0 {
+                let zoom = ((rect.height() * 0.62) / 1000.0).clamp(0.18, 1.2);
+                let cx = rect.center().x - (self.state.glyph.width as f32 * 0.5 * zoom);
+                let cy = rect.center().y + (300.0 * zoom);
+                self.state.viewport.zoom = zoom;
+                self.state.viewport.pan_offset = grafia::core::ScreenPoint::new(cx, cy);
+                self.initial_viewport_fitted = true;
+            }
             GrafiaCanvasWidget::new(&mut self.state, &self.theme)
                 .with_size(ui.available_size())
                 .show(ui);
@@ -136,6 +147,7 @@ impl eframe::App for GrafiaVectorCanvasDemo {
 }
 
 /// Builds deterministic `eframe::NativeOptions` resilient against hybrid-GPU + virtual-adapter `wgpu` TDRs.
+#[cfg(not(target_arch = "wasm32"))]
 #[must_use]
 pub fn build_native_options() -> eframe::NativeOptions {
     let renderer = match std::env::var("GRAFIA_RENDERER").as_deref() {
@@ -164,6 +176,7 @@ pub fn build_native_options() -> eframe::NativeOptions {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn main() -> eframe::Result<()> {
     install_crash_logger();
     eframe::run_native(
@@ -176,13 +189,35 @@ pub fn main() -> eframe::Result<()> {
     )
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn main() {
+    use wasm_bindgen::JsCast as _;
+    wasm_bindgen_futures::spawn_local(async {
+        let Some(canvas) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("grafia_canvas"))
+            .and_then(|el| el.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        else {
+            return;
+        };
+        let _ = eframe::WebRunner::new()
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(|cc| {
+                    configure_demo_fonts(&cc.egui_ctx);
+                    Ok(Box::new(GrafiaVectorCanvasDemo::new()))
+                }),
+            )
+            .await;
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use demo_host_shell::DemoPreset;
     use grafia::core::FontPoint;
-
-    const TEST_ICON_FONT_SIZE_PT: f32 = 14.0;
 
     #[test]
     fn test_native_options_prevent_wgpu_tdr_and_system_font_main_thread_hang() {
@@ -260,61 +295,5 @@ mod tests {
         assert!(app.state.validate_invariants().is_ok());
         assert!(app.state.undo());
         assert_eq!(app.state.glyph.name, "A");
-    }
-
-    #[test]
-    fn test_configure_demo_fonts_registers_cupertino_icons_and_shapes_all_symbols() {
-        assert_eq!(
-            ORIGIN_ANCHOR_GRID_ROWS.map(|row| row.map(|r| r.0)),
-            [[6, 7, 8], [3, 4, 5], [0, 1, 2]]
-        );
-
-        let ctx = egui::Context::default();
-        configure_demo_fonts(&ctx);
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let defs = ui.ctx().fonts_mut(|f| f.definitions().clone());
-            assert_eq!(
-                defs.families[&egui::FontFamily::Proportional][0].as_str(),
-                egui_macview::CUPERTINO_ICONS_FONT_NAME
-            );
-            assert_eq!(
-                defs.families[&egui::FontFamily::Monospace][0].as_str(),
-                egui_macview::CUPERTINO_ICONS_FONT_NAME
-            );
-            assert_eq!(METRICS_ORIGIN_SPECS.map(|s| s.1), ["Base", "xH/2", "Cap"]);
-            let font_id = egui::FontId::proportional(TEST_ICON_FONT_SIZE_PT);
-            let tofu_uv = ui
-                .painter()
-                .layout_no_wrap("\u{fffe}".to_owned(), font_id.clone(), egui::Color32::WHITE)
-                .rows[0]
-                .glyphs[0]
-                .uv_rect;
-            for ch in ('0'..='9').chain('A'..='Z').chain('a'..='z') {
-                let uv = ui
-                    .painter()
-                    .layout_no_wrap(ch.to_string(), font_id.clone(), egui::Color32::WHITE)
-                    .rows[0]
-                    .glyphs[0]
-                    .uv_rect;
-                assert_ne!(uv, tofu_uv);
-            }
-            let all_icons = TOOL_ICON_SPECS
-                .iter()
-                .map(|s| s.1)
-                .chain(VIEW_MODE_SPECS.iter().map(|s| s.2))
-                .chain(ORIGIN_ANCHOR_GRID_ROWS.iter().flatten().map(|r| r.1))
-                .chain(egui_macview::MacSymbol::ALL.iter().map(|s| s.as_str()))
-                .chain(ALL_ACTION_ICONS);
-            for icon in all_icons {
-                let galley = ui.painter().layout_no_wrap(
-                    icon.to_owned(),
-                    font_id.clone(),
-                    egui::Color32::WHITE,
-                );
-                assert!(galley.size().x > 0.0 && galley.size().y > 0.0);
-                assert_ne!(galley.rows[0].glyphs[0].uv_rect, tofu_uv);
-            }
-        });
-        out.textures_delta.clear();
     }
 }

@@ -97,4 +97,18 @@ Following the completion of `grafia v0.9.0` (`SPEC-010`) and the 15 static archi
 | **`TC-MATURITY-005`** | `§2.4` | `tests/v091_senior_maturity_tests.rs` | Verifies `CanvasDocumentScene` builder, `load_document_scene`, and `export_document_scene` roundtrip all glyph contours, metrics, guides, anchors, components, color sublayers, hinting instructions, and reference frames bit-identically. |
 | **`TC-MATURITY-006`** | `§2.5` | `tests/v091_senior_maturity_tests.rs` | Verifies that ruler, text-stream, and kerning visual tokens live in `GrafiaTheme` (`RulerThemeTokens`, `TextStreamThemeTokens`) with backward-compatible defaults and can be customized at runtime. |
 | **`TC-MATURITY-007`** | `§2.5` | `tests/v091_senior_maturity_tests.rs` | Verifies that Pen/Select hit-test radii, segment hit-test tolerances, kerning/spacing keyboard increments, and PostScript ghost-hint widths respect runtime `state.preferences` and custom `width_upm` values instead of hardcoded constants. |
+| **`TC-MATURITY-008`** | `§2.6` | `tests/v091_hardening_arbtest_tests.rs` | Deterministic `arbtest` gauntlet verifying zero panics and finite outputs across `NaN`, `±Inf`, subnormal, extreme-magnitude, and degenerate inputs in `coordinates`, `bezier_ops`, `color_layers`, `hinting_and_hoi`, `primitives_ops`, `knife_ops`, `smart_handles`, `bbox_rotate_shear_ops`, `transform_ops`, and `input_dispatcher`. |
+| **`TC-MATURITY-009`** | `§2.7` | `examples/vector_canvas_demo.rs` & WASM build | Verifies dual-target Desktop (`eframe::run_native`) and WebAssembly (`wasm32-unknown-unknown` `eframe::WebRunner`) showcase compilation, interactive presets, and `crates.io` documentation/packaging integrity (`cargo doc --no-deps`, `cargo publish --dry-run`). |
+
+---
+
+## 4. `v0.9.1` Release Hardening, Showcase & Packaging Requirements
+
+1. **`REQ-V091-HARDEN-001` (`§2.6` — Zero-Panic & Non-Finite Boundary Hardening)**:
+   - Every coordinate projection (`ViewportTransform`), geometry solver (`bezier_ops`, `primitives_ops`, `knife_ops`, `smart_handles`, `bbox_rotate_shear_ops`, `transform_ops`, `stroke_expand`, `hobby_spline`, `spline_support`), raster/color evaluator (`color_layers`, `hinting_and_hoi`, `bresenham_pixel_cells`), and `egui` event entry point (`input_dispatcher`) MUST clamp or reject non-finite (`NaN`, `±Inf`) and overflow inputs without panicking or corrupting `GrafiaCanvasState` invariants.
+2. **`REQ-V091-DEMO-001` (`§2.7` — Dual-Target Desktop & WebAssembly Showcase)**:
+   - `examples/vector_canvas_demo.rs` MUST run natively on Desktop (`cargo run --example vector_canvas_demo`) and in the browser via WebAssembly (`wasm32-unknown-unknown` + `index.html`) with responsive canvas sizing, interactive domain presets, hexagonal host-port event inspector, and zero console/favicon errors.
+3. **`REQ-V091-DOCS-001` (`§2.7` — `crates.io` & Supply-Chain Readiness)**:
+   - Ship dual `LICENSE-MIT` and `LICENSE-APACHE` files, `deny.toml` (`cargo deny check`), `0`-CVE `Cargo.lock` (`cargo audit`), GitHub Actions CI, updated `README.md` / `CHANGELOG.md` (`v0.9.1`), warning-free `rustdoc` (`broken_intra_doc_links = "deny"`), and clean `cargo publish --dry-run`.
+
 
